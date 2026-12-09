@@ -1,0 +1,9 @@
+{
+  "name": "tree-diff-workspace",
+  "private": true,
+  "workspaces": ["packages/diff-view", "editors/vscode"],
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "typescript": "^5.4.0"
+  }
+}

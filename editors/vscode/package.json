@@ -1,0 +1,439 @@
+{
+  "name": "tree-diff",
+  "displayName": "Tree Diff",
+  "description": "Semantic, move-aware diff editor for VS Code, powered by tree-diff",
+  "version": "0.1.0",
+  "publisher": "tree-diff",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Visualization",
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "workspaceContains:.git",
+    "onWebviewPanel:treeDiff.diff"
+  ],
+  "contributes": {
+    "views": {
+      "scm": [
+        {
+          "id": "treeDiff.changes",
+          "name": "Semantic Changes",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "treeDiff.changes",
+        "contents": "No semantic changes.\n[Refresh](command:treeDiff.refresh)\n[Compare With\u2026](command:treeDiff.compareWith)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "treeDiff.refresh",
+        "title": "Refresh",
+        "category": "Tree Diff",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "treeDiff.compareWith",
+        "title": "Compare With\u2026",
+        "category": "Tree Diff",
+        "icon": "$(git-compare)"
+      },
+      {
+        "command": "treeDiff.openReport",
+        "title": "Open Interactive Report",
+        "category": "Tree Diff",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "treeDiff.groupByFile",
+        "title": "Group by File",
+        "category": "Tree Diff",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "treeDiff.groupByCategory",
+        "title": "Group by Change Type",
+        "category": "Tree Diff",
+        "icon": "$(list-filter)"
+      },
+      {
+        "command": "treeDiff.openChange",
+        "title": "Open Change",
+        "category": "Tree Diff"
+      },
+      {
+        "command": "treeDiff.openFragment",
+        "title": "Open Moved Block",
+        "category": "Tree Diff"
+      },
+      {
+        "command": "treeDiff.openOldSide",
+        "title": "Show Original",
+        "category": "Tree Diff"
+      },
+      {
+        "command": "treeDiff.openFileDiff",
+        "title": "Open Tree Diff",
+        "category": "Tree Diff",
+        "icon": "$(git-compare)"
+      },
+      {
+        "command": "treeDiff.diff.prev",
+        "title": "Previous Change",
+        "category": "Tree Diff",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "treeDiff.diff.next",
+        "title": "Next Change",
+        "category": "Tree Diff",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "treeDiff.diff.toggleCollapse",
+        "title": "Toggle Collapse Unchanged Regions",
+        "category": "Tree Diff",
+        "icon": "$(fold)"
+      },
+      {
+        "command": "treeDiff.diff.openFile",
+        "title": "Open File",
+        "category": "Tree Diff",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "treeDiff.diff.openNative",
+        "title": "Open in VS Code Diff Editor",
+        "category": "Tree Diff",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "treeDiff.diff.save",
+        "title": "Save",
+        "category": "Tree Diff"
+      },
+      {
+        "command": "treeDiff.diff.toggleMoves",
+        "title": "Toggle Move Diff / File Diff",
+        "category": "Tree Diff",
+        "icon": "$(arrow-swap)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "treeDiff.compareWith",
+          "when": "view == treeDiff.changes",
+          "group": "navigation@1"
+        },
+        {
+          "command": "treeDiff.openReport",
+          "when": "view == treeDiff.changes",
+          "group": "navigation@2"
+        },
+        {
+          "command": "treeDiff.groupByCategory",
+          "when": "view == treeDiff.changes && treeDiff.grouping == file",
+          "group": "navigation@3"
+        },
+        {
+          "command": "treeDiff.groupByFile",
+          "when": "view == treeDiff.changes && treeDiff.grouping == category",
+          "group": "navigation@3"
+        },
+        {
+          "command": "treeDiff.refresh",
+          "when": "view == treeDiff.changes",
+          "group": "navigation@4"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "treeDiff.openChange",
+          "when": "false"
+        },
+        {
+          "command": "treeDiff.openFragment",
+          "when": "false"
+        },
+        {
+          "command": "treeDiff.openOldSide",
+          "when": "false"
+        },
+        {
+          "command": "treeDiff.groupByFile",
+          "when": "false"
+        },
+        {
+          "command": "treeDiff.groupByCategory",
+          "when": "false"
+        },
+        {
+          "command": "treeDiff.diff.prev",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'"
+        },
+        {
+          "command": "treeDiff.diff.next",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'"
+        },
+        {
+          "command": "treeDiff.diff.toggleCollapse",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'"
+        },
+        {
+          "command": "treeDiff.diff.openFile",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'"
+        },
+        {
+          "command": "treeDiff.diff.openNative",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'"
+        },
+        {
+          "command": "treeDiff.diff.save",
+          "when": "false"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "treeDiff.diff.prev",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "treeDiff.diff.next",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'",
+          "group": "navigation@2"
+        },
+        {
+          "command": "treeDiff.diff.toggleMoves",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'",
+          "group": "navigation@3"
+        },
+        {
+          "command": "treeDiff.diff.toggleCollapse",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'",
+          "group": "navigation@3"
+        },
+        {
+          "command": "treeDiff.diff.openFile",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'",
+          "group": "navigation@4"
+        },
+        {
+          "command": "treeDiff.diff.openNative",
+          "when": "activeWebviewPanelId == 'treeDiff.diff'",
+          "group": "navigation@5"
+        },
+        {
+          "command": "treeDiff.openFileDiff",
+          "when": "isInDiffEditor && resourceScheme == git || isInDiffEditor && resourceScheme == file",
+          "group": "navigation@0"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "treeDiff.openFileDiff",
+          "when": "scmProvider == git",
+          "group": "navigation@0"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "treeDiff.openFileDiff",
+          "when": "!explorerResourceIsFolder",
+          "group": "3_compare@0"
+        }
+      ]
+    },
+    "colors": [
+      {
+        "id": "treeDiff.moved",
+        "description": "Entities moved to another file",
+        "defaults": {
+          "dark": "#a78bfa",
+          "light": "#7c3aed",
+          "highContrast": "#a78bfa"
+        }
+      },
+      {
+        "id": "treeDiff.movedWithin",
+        "description": "Entities moved within a file",
+        "defaults": {
+          "dark": "#60a5fa",
+          "light": "#2563eb",
+          "highContrast": "#60a5fa"
+        }
+      },
+      {
+        "id": "treeDiff.renamed",
+        "description": "Renamed entities",
+        "defaults": {
+          "dark": "#fb923c",
+          "light": "#c2410c",
+          "highContrast": "#fb923c"
+        }
+      },
+      {
+        "id": "treeDiff.modified",
+        "description": "Modified entities",
+        "defaults": {
+          "dark": "#fbbf24",
+          "light": "#b45309",
+          "highContrast": "#fbbf24"
+        }
+      },
+      {
+        "id": "treeDiff.added",
+        "description": "Added entities",
+        "defaults": {
+          "dark": "#4ade80",
+          "light": "#15803d",
+          "highContrast": "#4ade80"
+        }
+      },
+      {
+        "id": "treeDiff.deleted",
+        "description": "Deleted entities",
+        "defaults": {
+          "dark": "#f87171",
+          "light": "#b91c1c",
+          "highContrast": "#f87171"
+        }
+      },
+      {
+        "id": "treeDiff.cosmetic",
+        "description": "Comment or formatting-only changes",
+        "defaults": {
+          "dark": "#9ca3af",
+          "light": "#6b7280",
+          "highContrast": "#9ca3af"
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Tree Diff",
+      "properties": {
+        "treeDiff.path": {
+          "type": "string",
+          "default": "tree-diff",
+          "description": "Path to the tree-diff executable."
+        },
+        "treeDiff.minFragment": {
+          "type": "number",
+          "default": 12,
+          "description": "Smallest moved block, in tokens (--min-fragment)."
+        },
+        "treeDiff.fuzzy": {
+          "type": "number",
+          "default": 0.65,
+          "description": "Similarity needed to pair differently-named entities (--fuzzy)."
+        },
+        "treeDiff.autoRefresh": {
+          "type": "boolean",
+          "default": true,
+          "description": "Re-run tree-diff when files are saved or the git index/HEAD changes."
+        },
+        "treeDiff.showNested": {
+          "type": "boolean",
+          "default": false,
+          "description": "List entities nested inside added/deleted parents."
+        },
+        "treeDiff.showTopLevel": {
+          "type": "boolean",
+          "default": true,
+          "description": "List changes to a file's top-level (non-entity) code."
+        },
+        "treeDiff.diffEditor.replaceScmDiff": {
+          "type": "string",
+          "enum": [
+            "supported",
+            "always",
+            "never"
+          ],
+          "default": "supported",
+          "enumDescriptions": [
+            "Languages tree-diff parses (Rust, Python, JS/TS, Go, C, Java)",
+            "Every text file",
+            "Keep VS Code's diff editor"
+          ],
+          "description": "Open tree-diff's editor instead of VS Code's diff editor when a diff is opened from Source Control (or anything else using git: URIs)."
+        },
+        "treeDiff.diffEditor.collapseUnchanged": {
+          "type": "boolean",
+          "default": false,
+          "description": "Fold long unchanged regions in the tree-diff editor."
+        },
+        "treeDiff.diffEditor.contextLines": {
+          "type": "number",
+          "default": 3,
+          "description": "Unchanged lines kept around changes when folding."
+        },
+        "treeDiff.diffEditor.showFileNames": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show each side's file path and revision above the panes of the tree-diff editor."
+        },
+        "treeDiff.diffEditor.editable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Edit the working-tree side directly in the tree-diff editor. The diff uses an embedded editor for this, so VS Code extensions (Vim, IntelliSense, ...) don't work inside it; when off, double-click a line to edit it in a normal editor."
+        },
+        "treeDiff.diffEditor.moves": {
+          "type": "string",
+          "enum": [
+            "sideBySide",
+            "inline"
+          ],
+          "enumDescriptions": [
+            "When code moved to or from another file, show the file it left on the left and the file it went to on the right",
+            "Show the file's own diff, with moved code shown inline"
+          ],
+          "default": "sideBySide",
+          "description": "How diffs with code moved between files are shown."
+        }
+      }
+    },
+    "keybindings": [
+      {
+        "command": "treeDiff.diff.next",
+        "key": "alt+f5",
+        "when": "activeWebviewPanelId == 'treeDiff.diff'"
+      },
+      {
+        "command": "treeDiff.diff.prev",
+        "key": "shift+alt+f5",
+        "when": "activeWebviewPanelId == 'treeDiff.diff'"
+      },
+      {
+        "command": "treeDiff.diff.save",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "activeWebviewPanelId == 'treeDiff.diff'"
+      }
+    ]
+  },
+  "scripts": {
+    "build:webview": "node scripts/copy-monaco.js && esbuild webview/main.ts --bundle --format=iife --target=es2020 --outfile=media/webview.js && cp ../../packages/diff-view/src/diff-view.css media/diff-view.css",
+    "compile": "npm run build:webview && tsc -p .",
+    "typecheck": "tsc -p . --noEmit && tsc -p webview",
+    "watch": "tsc -watch -p .",
+    "package": "npm run compile && vsce package --no-dependencies --allow-missing-repository --skip-license"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "~1.85.0",
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.24.0",
+    "monaco-editor": "^0.52.2",
+    "typescript": "^5.4.0"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@tree-diff/diff-view",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Framework-free side-by-side renderer for tree-diff file views (VS Code webview, browser extensions, standalone app)",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --format=iife --global-name=TreeDiffView --target=es2020 --outfile=dist/diff-view.js && cp src/diff-view.css dist/",
+    "typecheck": "tsc --noEmit -p ."
+  }
+}

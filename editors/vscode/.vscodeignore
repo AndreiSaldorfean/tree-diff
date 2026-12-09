@@ -1,0 +1,7 @@
+src/**
+webview/**
+node_modules/**
+tsconfig.json
+**/*.map
+.vscode/**
+scripts/**

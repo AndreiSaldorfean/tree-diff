@@ -1,0 +1,837 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tree-diff report</title>
+<style>
+:root {
+  --bg: #fbfbfa; --panel: #ffffff; --ink: #1d2025; --muted: #6b7280; --line: #e5e7eb; --soft: #f3f4f6;
+  --moved: #7c3aed; --within: #2563eb; --renamed: #c2410c; --modified: #b45309; --comments: #6b7280;
+  --formatting: #6b7280; --added: #15803d; --deleted: #b91c1c; --toplevel: #475569; --unchanged: #c4c8cf;
+  --del-bg: rgba(220, 38, 38, .16); --ins-bg: rgba(22, 163, 74, .16); --mov-bg: rgba(124, 58, 237, .18);
+  --del-tok: rgba(220, 38, 38, .34); --ins-tok: rgba(22, 163, 74, .34); --mov-tok: rgba(124, 58, 237, .36);
+  --s-kw: #0000ff; --s-ctl: #af00db; --s-fn: #795e26; --s-ty: #267f99; --s-str: #a31515; --s-esc: #ee0000;
+  --s-num: #098658; --s-com: #008000; --s-var: #001080; --s-prop: #001080; --s-const: #0070c1; --s-attr: #267f99; --s-op: #000000;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111317; --panel: #181b20; --ink: #e6e8eb; --muted: #9aa1ab; --line: #2a2f37; --soft: #20242b;
+    --moved: #a78bfa; --within: #60a5fa; --renamed: #fb923c; --modified: #fbbf24; --comments: #9ca3af;
+    --formatting: #9ca3af; --added: #4ade80; --deleted: #f87171; --toplevel: #94a3b8; --unchanged: #3b414b;
+    --del-bg: rgba(248, 113, 113, .12); --ins-bg: rgba(74, 222, 128, .10); --mov-bg: rgba(167, 139, 250, .14);
+    --del-tok: rgba(248, 113, 113, .32); --ins-tok: rgba(74, 222, 128, .28); --mov-tok: rgba(167, 139, 250, .34);
+    --s-kw: #569cd6; --s-ctl: #c586c0; --s-fn: #dcdcaa; --s-ty: #4ec9b0; --s-str: #ce9178; --s-esc: #d7ba7d;
+    --s-num: #b5cea8; --s-com: #6a9955; --s-var: #9cdcfe; --s-prop: #9cdcfe; --s-const: #4fc1ff; --s-attr: #4ec9b0; --s-op: #d4d4d4;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+main { max-width: 1400px; margin: 0 auto; padding: 28px 28px 80px; }
+h1 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: 15px; margin: 36px 0 12px; display: flex; align-items: baseline; gap: 8px; }
+h2 .count { color: var(--muted); font-weight: 400; }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 14px; }
+.range { color: var(--muted); }
+.range code { color: var(--ink); background: var(--soft); padding: 1px 6px; border-radius: 4px; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--panel); cursor: pointer; user-select: none; font-size: 13px; }
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.chip b { font-variant-numeric: tabular-nums; }
+.chip.off { opacity: .4; }
+.chip.static { cursor: default; }
+.toolbar { display: flex; gap: 16px; align-items: center; color: var(--muted); font-size: 13px; margin-top: 6px; }
+.toolbar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+/* map */
+.map-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; }
+.map-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 8px; padding: 0 2px; }
+svg.map { display: block; width: 100%; min-width: 760px; }
+svg.map text { font-family: var(--mono); font-size: 11.5px; fill: var(--ink); dominant-baseline: middle; }
+svg.map .fhead text { font-family: var(--sans); font-weight: 600; font-size: 12px; }
+svg.map .fhead .st { font-weight: 400; fill: var(--muted); }
+svg.map .row rect { fill: var(--soft); stroke: none; }
+svg.map .row .bar { fill: var(--c); }
+svg.map .row .ln { fill: var(--muted); }
+svg.map .row { cursor: pointer; }
+svg.map .link { fill: none; stroke: var(--c); stroke-width: 1.6; opacity: .75; }
+svg.map .link.frag { stroke-dasharray: 4 3; }
+svg.map .link.unch { stroke-width: 1; opacity: .5; }
+svg.map.focus .row, svg.map.focus .link { opacity: .15; }
+svg.map.focus .hl { opacity: 1 !important; }
+svg.map.focus .link.hl { stroke-width: 2.6; }
+/* cards */
+details.card { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--c);
+  border-radius: 8px; margin: 10px 0; scroll-margin-top: 16px; }
+details.card.flash { animation: flash 1.2s ease-out; }
+@keyframes flash { from { box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 40%, transparent); } to { box-shadow: none; } }
+details.card > summary { list-style: none; cursor: pointer; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+details.card > summary::-webkit-details-marker { display: none; }
+.badge { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--c); }
+.tag { font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--soft); color: var(--muted); }
+.name { font-family: var(--mono); font-weight: 600; font-size: 13px; }
+.loc { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.notes { margin: 0; padding: 0 14px 8px 30px; color: var(--moved); font-size: 13px; }
+.panes { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
+.panes.one { grid-template-columns: 1fr; }
+.pane { min-width: 0; overflow-x: auto; }
+.pane + .pane { border-left: 1px solid var(--line); }
+.pane-h { font-family: var(--mono); font-size: 11.5px; color: var(--muted); padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--soft); }
+.code { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; padding: 4px 0; white-space: pre; }
+.code .l { display: flex; }
+.code .no { flex: none; width: 4.2em; text-align: right; padding-right: 12px; color: var(--muted); opacity: .7; user-select: none; }
+.code .t { padding-right: 16px; }
+.code .l.ld { background: var(--del-bg); }
+.code .l.li { background: var(--ins-bg); }
+.code .l.lm { background: var(--mov-bg); }
+.code .del { background: var(--del-tok); border-radius: 2px; }
+.code .ins { background: var(--ins-tok); border-radius: 2px; }
+.code .mov { background: var(--mov-tok); border-radius: 2px; }
+.code .gap { color: var(--muted); padding: 2px 0 2px 4.2em; user-select: none; }
+.empty { padding: 14px; color: var(--muted); font-style: italic; }
+.frag { display: grid; grid-template-columns: auto 1fr auto 1fr auto; gap: 8px; align-items: baseline; padding: 8px 14px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin: 6px 0; }
+.frag a { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--muted); cursor: pointer; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 10px; flex-wrap: wrap; }
+.legend span::before { content: ""; display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--c); vertical-align: middle; margin-right: 5px; }
+.legend span.dash::before { border-top-style: dashed; }
+.hidden { display: none !important; }
+
+/* ---------- code explorer ---------- */
+.explorer { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; scroll-margin-top: 12px; }
+.xbar { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.xbar button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+.xbar button:hover { border-color: var(--muted); }
+.xbar .kbd { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.xmoves { display: flex; gap: 6px; overflow-x: auto; flex: 1; padding: 2px; scrollbar-width: thin; }
+.xchip { flex: none; display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding: 2px 10px 2px 8px; border: 1px solid var(--line);
+  border-radius: 999px; cursor: pointer; white-space: nowrap; background: var(--panel); }
+.xchip i { width: 9px; height: 9px; border-radius: 3px; background: var(--mc); }
+.xchip .k { color: var(--muted); }
+.xchip.on { border-color: var(--mc); box-shadow: 0 0 0 1px var(--mc) inset; }
+.xinfo { padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; min-height: 36px; }
+.xinfo .sw { width: 10px; height: 10px; border-radius: 3px; background: var(--mc); align-self: center; }
+.xinfo a { color: var(--muted); cursor: pointer; text-decoration: underline dotted; }
+.xgrid { display: grid; grid-template-columns: minmax(0, 1fr) 72px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 74vh; min-height: 420px; }
+.xhead { padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--soft); display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); min-width: 0; }
+.xhead select { font: 12px var(--mono); flex: 1; min-width: 0; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
+.xhead.mid { justify-content: center; padding: 6px 0; }
+.xhead.mid label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
+.xwrap { position: relative; min-height: 0; min-width: 0; }
+.xscroll { position: absolute; inset: 0 12px 0 0; overflow: auto; overscroll-behavior: contain; }
+.xov { position: absolute; top: 0; right: 0; bottom: 0; width: 12px; background: var(--soft); border-left: 1px solid var(--line); cursor: pointer; }
+.xov div { position: absolute; left: 2px; right: 2px; min-height: 2px; border-radius: 1px; pointer-events: none; }
+.xov .vp { left: 0; right: 0; background: color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 0; }
+.xlines { font: 12.5px/19px var(--mono); padding: 6px 0 45vh; white-space: pre; min-width: max-content; }
+.xl { height: 19px; display: flex; position: relative; }
+.xl .no { flex: none; width: 4.2em; text-align: right; padding-right: 12px; color: var(--muted); opacity: .7; user-select: none; }
+.xl .t { padding-right: 24px; }
+.xl.xdel { background: var(--del-bg); }
+.xl.xins { background: var(--ins-bg); }
+.xl.xmov { background: var(--mov-bg); }
+.xlines .del { background: var(--del-tok); border-radius: 2px; }
+.xlines .ins { background: var(--ins-tok); border-radius: 2px; }
+.xlines .mov { background: var(--mov-tok); border-radius: 2px; }
+.xl.band { background: color-mix(in srgb, var(--mc) 13%, transparent); box-shadow: inset 4px 0 0 var(--mc); cursor: pointer; }
+.xl.band.btop { box-shadow: inset 4px 0 0 var(--mc), inset 0 1px 0 color-mix(in srgb, var(--mc) 55%, transparent); }
+.xl.band.bbot { box-shadow: inset 4px 0 0 var(--mc), inset 0 -1px 0 color-mix(in srgb, var(--mc) 55%, transparent); }
+.xl.band.btop.bbot { box-shadow: inset 4px 0 0 var(--mc), inset 0 1px 0 color-mix(in srgb, var(--mc) 55%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--mc) 55%, transparent); }
+.xl.band.hot { background: color-mix(in srgb, var(--mc) 26%, transparent); }
+.xl.pulse { animation: xpulse 1.6s ease-out; }
+@keyframes xpulse { 0%, 35% { background: color-mix(in srgb, var(--mc) 45%, transparent); } }
+.xbadge { margin-left: 14px; font: 11px/14px var(--sans); color: var(--mc); border: 1px solid var(--mc); border-radius: 4px; padding: 1px 6px; cursor: pointer; align-self: center; background: var(--panel); }
+.xbadge:hover { background: color-mix(in srgb, var(--mc) 15%, var(--panel)); }
+svg.xgut { grid-row: 2; grid-column: 2; width: 100%; height: 100%; display: block; background: var(--bg); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.ribbon { fill: color-mix(in srgb, var(--mc) 20%, transparent); stroke: var(--mc); stroke-width: 1; stroke-opacity: .8; cursor: pointer; }
+.ribbon.on, .ribbon.hot { fill: color-mix(in srgb, var(--mc) 42%, transparent); stroke-width: 2; stroke-opacity: 1; }
+.xempty { padding: 24px; color: var(--muted); font-style: italic; font-family: var(--sans); white-space: normal; }
+.open-files { font-size: 12px; color: var(--muted); cursor: pointer; text-decoration: underline dotted; margin-left: auto; }
+/* syntax (VS Code Light+/Dark+) */
+.s-kw, .s-bi { color: var(--s-kw); }
+.s-ctl { color: var(--s-ctl); }
+.s-fn, .s-mac { color: var(--s-fn); }
+.s-ty { color: var(--s-ty); }
+.s-str { color: var(--s-str); }
+.s-esc { color: var(--s-esc); }
+.s-num { color: var(--s-num); }
+.s-com { color: var(--s-com); }
+.s-var, .s-par { color: var(--s-var); }
+.s-prop { color: var(--s-prop); }
+.s-const { color: var(--s-const); }
+.s-attr { color: var(--s-attr); }
+.s-op { color: var(--s-op); }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>tree-diff</h1>
+    <div class="range" id="range"></div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="toolbar">
+    <label><input type="checkbox" id="show-unchanged"> show unchanged entities in map</label>
+    <label><input type="checkbox" id="expand-all"> expand pure moves</label>
+  </div>
+
+  <section id="explorer-section">
+  <h2>Code explorer <span class="count">full files side by side · each moved block has its own colour · click a block to jump to its other side</span></h2>
+  <div class="explorer" id="explorer">
+    <div class="xbar">
+      <button id="x-prev" title="previous move (k)">◀</button>
+      <button id="x-next" title="next move (j)">▶</button>
+      <div class="xmoves" id="x-moves"></div>
+      <span class="kbd">j / k</span>
+    </div>
+    <div class="xinfo" id="x-info"></div>
+    <div class="xgrid">
+      <div class="xhead" id="x-old-head"><span id="x-old-label"></span><select id="x-old-sel"></select></div>
+      <div class="xhead mid"><label title="scroll both panes together"><input type="checkbox" id="x-lock" checked> lock</label></div>
+      <div class="xhead" id="x-new-head"><span id="x-new-label"></span><select id="x-new-sel"></select></div>
+      <div class="xwrap"><div class="xscroll" id="x-old-scroll"><div class="xlines" id="x-old-lines"></div></div><div class="xov" id="x-old-ov"></div></div>
+      <svg class="xgut" id="x-gutter"></svg>
+      <div class="xwrap"><div class="xscroll" id="x-new-scroll"><div class="xlines" id="x-new-lines"></div></div><div class="xov" id="x-new-ov"></div></div>
+    </div>
+  </div>
+  </section>
+
+  <h2>Move map <span class="count">old → new, every entity in the changed files</span></h2>
+  <div class="map-wrap">
+    <div class="map-head"><span id="old-label"></span><span id="new-label"></span></div>
+    <div id="map"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div id="sections"></div>
+</main>
+<script id="data" type="application/json">__TREE_DIFF_DATA__</script>
+<script>
+(() => {
+  const R = JSON.parse(document.getElementById("data").textContent);
+  const CATS = [
+    ["moved", "Moved across files", "--moved"],
+    ["moved-within", "Moved within file", "--within"],
+    ["renamed", "Renamed", "--renamed"],
+    ["modified", "Modified", "--modified"],
+    ["comments", "Comments changed", "--comments"],
+    ["formatting", "Formatting only", "--formatting"],
+    ["added", "Added", "--added"],
+    ["deleted", "Deleted", "--deleted"],
+    ["toplevel", "Top-level code", "--toplevel"],
+  ];
+  const COLOR = Object.fromEntries(CATS.map(c => [c[0], `var(${c[2]})`]));
+  COLOR.unchanged = "var(--unchanged)";
+  const byId = new Map(R.changes.map(c => [c.id, c]));
+  const SRC = { old: new Map(), new: new Map() };
+  (R.sources || []).forEach((s, i) => SRC[s.side].set(s.path, i));
+  const hiddenCats = new Set();
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") n.className = v; else if (k === "style") n.style.cssText = v; else n.setAttribute(k, v);
+    }
+    for (const k of kids) if (k != null) n.append(k);
+    return n;
+  };
+  // one highlighted run: diff class (background) + syntax class (colour)
+  const seg = (text, cls, syn) => {
+    if (cls === "eq" && !syn) return document.createTextNode(text);
+    const c = (cls === "eq" ? "" : cls) + (syn ? (cls === "eq" ? "" : " ") + "s-" + syn : "");
+    return el("span", { class: c }, text);
+  };
+  const SVG = "http://www.w3.org/2000/svg";
+  const sv = (tag, attrs = {}) => {
+    const n = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  };
+  const span = l => l.start_line === l.end_line ? `${l.file}:${l.start_line}` : `${l.file}:${l.start_line}–${l.end_line}`;
+  const title = c => { const l = c.new || c.old; return l.kind === "file" ? "(top level)" : `${l.kind} ${l.qual}`; };
+
+  document.getElementById("range").innerHTML = "";
+  document.getElementById("range").append(el("code", {}, R.old_label), " → ", el("code", {}, R.new_label));
+  document.getElementById("old-label").textContent = R.old_label;
+  document.getElementById("new-label").textContent = R.new_label;
+
+  // ---------- stats / filters ----------
+  const stats = document.getElementById("stats");
+  stats.append(el("span", { class: "chip static" }, el("b", {}, String(R.files.length)), " files"));
+  for (const [cat, label] of CATS) {
+    const n = R.stats[cat] || 0;
+    if (!n) continue;
+    const chip = el("span", { class: "chip", style: `--c:${COLOR[cat]}`, title: "toggle" },
+      el("span", { class: "dot" }), el("b", {}, String(n)), " " + label.toLowerCase());
+    chip.onclick = () => {
+      hiddenCats.has(cat) ? hiddenCats.delete(cat) : hiddenCats.add(cat);
+      chip.classList.toggle("off");
+      applyFilters();
+    };
+    stats.append(chip);
+  }
+  const nfrag = R.fragments.length;
+  if (nfrag) stats.append(el("span", { class: "chip static", style: "--c:var(--moved)" }, el("span", { class: "dot" }), el("b", {}, String(nfrag)), " moved blocks"));
+
+  const legend = document.getElementById("legend");
+  for (const [cat, label] of CATS.slice(0, 4)) legend.append(el("span", { style: `--c:${COLOR[cat]}` }, label.toLowerCase()));
+  legend.append(el("span", { class: "dash", style: "--c:var(--moved)" }, "moved block / extracted"));
+  legend.append(el("span", { style: "--c:var(--unchanged)" }, "unchanged"));
+
+  // ---------- move map ----------
+  const ROW = 19, HEAD = 26, GAP = 14, COLW = 340;
+  function drawMap() {
+    const showUnch = document.getElementById("show-unchanged").checked;
+    const host = document.getElementById("map");
+    host.innerHTML = "";
+    const width = Math.max(host.clientWidth || 1000, 760);
+    const visible = id => {
+      const c = byId.get(id);
+      if (!c || c.nested) return false;
+      if (c.category === "unchanged") return showUnch;
+      return !hiddenCats.has(c.category);
+    };
+    const svg = sv("svg", { class: "map" });
+    const gLinks = sv("g"), gRows = sv("g");
+    svg.append(gLinks, gRows);
+    const pos = { old: new Map(), new: new Map() };
+    const column = (side, x) => {
+      let y = 0;
+      for (const f of R.files) {
+        const path = side === "old" ? f.old_path : f.new_path;
+        if (!path) continue;
+        const rows = (side === "old" ? f.old_rows : f.new_rows).filter(r => visible(r.change));
+        const g = sv("g", { class: "fhead" });
+        const t = sv("text", { x: x, y: y + HEAD / 2 });
+        t.textContent = path;
+        const st = sv("tspan", { class: "st", dx: 8 });
+        st.textContent = f.status === "modified" ? "" : f.status;
+        t.append(st);
+        g.append(t);
+        gRows.append(g);
+        y += HEAD;
+        if (!rows.length) {
+          const e = sv("text", { x: x + 8, y: y + ROW / 2, class: "ln" });
+          e.textContent = "no changed entities"; e.style.fill = "var(--muted)";
+          gRows.append(e);
+          y += ROW;
+        }
+        for (const r of rows) {
+          const c = byId.get(r.change);
+          const g = sv("g", { class: "row", "data-c": r.change, style: `--c:${COLOR[c.category]}` });
+          const indent = r.depth * 14;
+          g.append(sv("rect", { x: x + indent, y: y + 1, width: COLW - indent, height: ROW - 2, rx: 3 }));
+          g.append(sv("rect", { class: "bar", x: side === "old" ? x + COLW - 3 : x + indent, y: y + 1, width: 3, height: ROW - 2 }));
+          const label = sv("text", { x: x + indent + 9, y: y + ROW / 2 });
+          const name = `${r.kind} ${r.name}`;
+          label.textContent = name.length > 40 - r.depth * 2 ? name.slice(0, 39 - r.depth * 2) + "…" : name;
+          const ln = sv("text", { class: "ln", x: x + COLW - 8, y: y + ROW / 2, "text-anchor": "end" });
+          ln.textContent = r.line;
+          g.append(label, ln);
+          g.onmouseenter = () => focus(r.change);
+          g.onmouseleave = () => focus(null);
+          g.onclick = () => openChange(r.change);
+          gRows.append(g);
+          pos[side].set(r.change, y + ROW / 2);
+          y += ROW;
+        }
+        y += GAP;
+      }
+      return y;
+    };
+    const xL = 0, xR = width - COLW;
+    const h = Math.max(column("old", xL), column("new", xR), 40);
+    svg.setAttribute("viewBox", `0 0 ${width} ${h}`);
+    svg.setAttribute("height", h);
+    const curve = (y1, y2) => {
+      const a = xL + COLW, b = xR, m = (b - a) / 2;
+      return `M${a},${y1} C${a + m},${y1} ${b - m},${y2} ${b},${y2}`;
+    };
+    for (const c of R.changes) {
+      if (!pos.old.has(c.id) || !pos.new.has(c.id)) continue;
+      const p = sv("path", { d: curve(pos.old.get(c.id), pos.new.get(c.id)), class: "link" + (c.category === "unchanged" ? " unch" : ""),
+        "data-c": c.id, style: `--c:${COLOR[c.category]}` });
+      p.onmouseenter = () => focus(c.id);
+      p.onmouseleave = () => focus(null);
+      p.onclick = () => jump(c.id);
+      gLinks.append(p);
+    }
+    for (const f of R.fragments) {
+      if (!pos.old.has(f.old_change) || !pos.new.has(f.new_change)) continue;
+      const p = sv("path", { d: curve(pos.old.get(f.old_change), pos.new.get(f.new_change)), class: "link frag",
+        "data-c": `${f.old_change} ${f.new_change}`, style: "--c:var(--moved)" });
+      const t = sv("title"); t.textContent = `${f.kind}: ${f.old.context} → ${f.new.context} (${f.tokens} tokens)`;
+      p.append(t);
+      p.onmouseenter = () => focus([f.old_change, f.new_change]);
+      p.onmouseleave = () => focus(null);
+      gLinks.append(p);
+    }
+    host.append(svg);
+    mapSvg = svg;
+  }
+  let mapSvg = null;
+  function focus(ids) {
+    if (!mapSvg) return;
+    mapSvg.querySelectorAll(".hl").forEach(n => n.classList.remove("hl"));
+    if (ids == null) { mapSvg.classList.remove("focus"); return; }
+    const set = new Set((Array.isArray(ids) ? ids : [ids]).map(String));
+    mapSvg.classList.add("focus");
+    mapSvg.querySelectorAll("[data-c]").forEach(n => {
+      if (n.getAttribute("data-c").split(" ").some(x => set.has(x))) n.classList.add("hl");
+    });
+  }
+  function jump(id) {
+    const card = document.getElementById("c" + id);
+    if (!card) return;
+    card.open = true;
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+    card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+  }
+
+  // ---------- code panes ----------
+  function codeView(windows) {
+    const box = el("div", { class: "code" });
+    windows.forEach((w, wi) => {
+      if (wi > 0) box.append(el("div", { class: "gap" }, "⋯"));
+      let lineNo = w.start_line;
+      let line = el("div", { class: "l" }), text = el("span", { class: "t" });
+      let flags = new Set();
+      const flush = () => {
+        line.prepend(el("span", { class: "no" }, String(lineNo)));
+        if (flags.has("mov")) line.classList.add("lm");
+        else if (flags.has("del")) line.classList.add("ld");
+        else if (flags.has("ins")) line.classList.add("li");
+        line.append(text);
+        box.append(line);
+        lineNo++;
+        line = el("div", { class: "l" }); text = el("span", { class: "t" }); flags = new Set();
+      };
+      for (const [s, cls, syn] of w.segs) {
+        const parts = s.split("\n");
+        parts.forEach((part, i) => {
+          if (i > 0) flush();
+          if (!part) return;
+          text.append(seg(part, cls, syn));
+          if (cls !== "eq" && part.trim()) flags.add(cls);
+        });
+      }
+      flush();
+    });
+    return box;
+  }
+
+  function card(c) {
+    const color = COLOR[c.category];
+    const sum = el("summary", {},
+      el("span", { class: "badge" }, c.category.replace("-", " ")),
+      el("span", { class: "name" }, title(c)));
+    for (const t of c.tags) if (t !== c.category) sum.append(el("span", { class: "tag" }, t));
+    let where;
+    if (c.old && c.new && (c.old.file !== c.new.file || c.old.start_line !== c.new.start_line)) where = `${span(c.old)} → ${span(c.new)}`;
+    else where = span(c.new || c.old);
+    if (c.category === "renamed") where = `was ${c.old.name} · ` + where;
+    sum.append(el("span", { class: "loc" }, where));
+    if (hasSource(c)) {
+      const a = el("span", { class: "open-files" }, "view in files ↑");
+      a.onclick = e => { e.preventDefault(); e.stopPropagation(); openChange(c.id); };
+      sum.append(a);
+    }
+    if (c.similarity != null && c.tags.includes("modified")) sum.append(el("span", { class: "tag" }, `${Math.round(c.similarity * 100)}% similar`));
+    const pureMove = !c.tags.some(t => ["modified", "comments", "added", "deleted"].includes(t)) && c.category !== "toplevel";
+    const d = el("details", { class: "card" + (pureMove ? " pure" : ""), id: "c" + c.id, style: `--c:${color}`, "data-cat": c.category });
+    if (!pureMove || document.getElementById("expand-all").checked) d.open = true;
+    d.append(sum);
+    if (c.notes.length) d.append(el("ul", { class: "notes" }, ...c.notes.map(n => el("li", {}, n))));
+    const panes = el("div", { class: "panes" + (c.old_code.length && c.new_code.length ? "" : " one") });
+    const pane = (loc, windows, label) => el("div", { class: "pane" },
+      el("div", { class: "pane-h" }, `${label} · ${loc.file}`),
+      windows.length ? codeView(windows) : el("div", { class: "empty" }, "(no code)"));
+    if (c.old && c.old_code.length) panes.append(pane(c.old, c.old_code, R.old_label));
+    if (c.new && c.new_code.length) panes.append(pane(c.new, c.new_code, R.new_label));
+    if (panes.childNodes.length) d.append(panes);
+    if (c.category === "moved" && !c.tags.includes("modified")) {
+      d.querySelector(".notes") || d.insertBefore(el("ul", { class: "notes" }, el("li", {}, "identical code, only the location changed")), panes);
+    }
+    return d;
+  }
+
+  const sections = document.getElementById("sections");
+  for (const [cat, label] of CATS) {
+    const items = R.changes.filter(c => c.category === cat && !c.nested);
+    if (!items.length) continue;
+    const key = c => { const l = c.new || c.old; return `${l.file}\u0000${String(l.start_line).padStart(8, "0")}`; };
+    items.sort((a, b) => key(a) < key(b) ? -1 : 1);
+    const sec = el("section", { "data-cat": cat }, el("h2", { style: `color:${COLOR[cat]}` }, label, el("span", { class: "count" }, String(items.length))));
+    items.forEach(c => sec.append(card(c)));
+    sections.append(sec);
+  }
+  if (R.fragments.length) {
+    const sec = el("section", {}, el("h2", { style: "color:var(--moved)" }, "Moved code blocks", el("span", { class: "count" }, String(R.fragments.length))));
+    for (const f of R.fragments) {
+      const link = (loc, id) => { const a = el("a", {}, `${loc.context}`); a.onclick = () => jump(id); return a; };
+      sec.append(el("div", { class: "frag" },
+        el("span", { class: "badge", style: "--c:var(--moved)" }, f.kind.replace("-", " ")),
+        el("span", {}, link(f.old, f.old_change), " ", el("span", { class: "loc" }, `${f.old.file}:${f.old.start_line}–${f.old.end_line}`)),
+        el("span", { class: "loc" }, "→"),
+        el("span", {}, link(f.new, f.new_change), " ", el("span", { class: "loc" }, `${f.new.file}:${f.new.start_line}–${f.new.end_line}`)),
+        el("span", { class: "tag" }, `${f.tokens} tokens · ${Math.round(f.similarity * 100)}%`)));
+    }
+    sections.append(sec);
+  }
+  if (!R.changes.length) sections.append(el("p", { class: "empty" }, "No changes."));
+
+  function applyFilters() {
+    document.querySelectorAll("section[data-cat]").forEach(s => s.classList.toggle("hidden", hiddenCats.has(s.dataset.cat)));
+    drawMap();
+  }
+  document.getElementById("show-unchanged").onchange = drawMap;
+  document.getElementById("expand-all").onchange = e => document.querySelectorAll("details.card.pure").forEach(d => d.open = e.target.checked);
+  window.addEventListener("resize", () => { clearTimeout(window.__rt); window.__rt = setTimeout(drawMap, 120); });
+
+  // ---------- code explorer ----------
+  const LH = 19, PADT = 6;
+  const PALETTE = ["#8b5cf6", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899", "#6366f1", "#14b8a6", "#f97316", "#84cc16", "#e11d48", "#06b6d4", "#a855f7"];
+  const MOVES = [];
+  for (const c of R.changes) {
+    if (c.nested || !c.old || !c.new) continue;
+    const cross = c.tags.includes("moved"), within = c.tags.includes("moved-within");
+    if (!cross && !within) continue;
+    MOVES.push({ kind: cross ? "moved" : "moved within", label: title(c), change: c.id, modified: c.tags.includes("modified"),
+      of: c.old.file, os: c.old.start_line, oe: c.old.end_line, nf: c.new.file, ns: c.new.start_line, ne: c.new.end_line });
+  }
+  for (const f of R.fragments) {
+    MOVES.push({ kind: f.kind.replace("-", " "), label: `${f.old.context} → ${f.new.context}`, change: f.new_change, modified: f.similarity < 1,
+      of: f.old.file, os: f.old.start_line, oe: f.old.end_line, nf: f.new.file, ns: f.new.start_line, ne: f.new.end_line });
+  }
+  MOVES.sort((a, b) => a.of < b.of ? -1 : a.of > b.of ? 1 : a.os - b.os);
+  MOVES.forEach((m, i) => { m.i = i; m.color = PALETTE[i % PALETTE.length]; });
+  const moveByChange = new Map();
+  MOVES.forEach(m => { if (!moveByChange.has(m.change)) moveByChange.set(m.change, m.i); });
+
+  function hasSource(c) {
+    return (c.old && SRC.old.has(c.old.file)) || (c.new && SRC.new.has(c.new.file));
+  }
+
+  const lineCache = new Map();
+  function srcLines(idx) {
+    if (lineCache.has(idx)) return lineCache.get(idx);
+    const lines = [[]];
+    for (const [s, cls, syn] of R.sources[idx].segs) {
+      const parts = s.split("\n");
+      parts.forEach((part, k) => { if (k > 0) lines.push([]); if (part) lines[lines.length - 1].push([part, cls, syn]); });
+    }
+    if (lines.length > 1 && lines[lines.length - 1].length === 0) lines.pop();
+    lineCache.set(idx, lines);
+    return lines;
+  }
+
+  const mkPane = side => ({
+    side, isOld: side === "old",
+    sel: document.getElementById(`x-${side}-sel`),
+    scroll: document.getElementById(`x-${side}-scroll`),
+    body: document.getElementById(`x-${side}-lines`),
+    ov: document.getElementById(`x-${side}-ov`),
+    path: undefined, src: null, lines: 0, lineEls: [], last: 0, ignore: false,
+  });
+  const PL = mkPane("old"), PR = mkPane("new");
+  const other = p => p === PL ? PR : PL;
+  const gutter = document.getElementById("x-gutter");
+  const lock = document.getElementById("x-lock");
+  let active = -1, hover = -1;
+  document.getElementById("x-old-label").textContent = R.old_label;
+  document.getElementById("x-new-label").textContent = R.new_label;
+
+  for (const p of [PL, PR]) {
+    p.sel.append(el("option", { value: "" }, "(none)"));
+    [...SRC[p.side].keys()].sort().forEach(path => p.sel.append(el("option", { value: path }, path)));
+    p.sel.onchange = () => {
+      const v = p.sel.value || null;
+      setPair(p.isOld ? v : PR.path, p.isOld ? PL.path : v);
+      drawAll();
+    };
+  }
+
+  function renderPane(p, path) {
+    p.path = path;
+    p.src = path != null && SRC[p.side].has(path) ? SRC[p.side].get(path) : null;
+    p.sel.value = p.src != null ? path : "";
+    p.body.innerHTML = "";
+    p.lineEls = [];
+    p.lines = 0;
+    if (p.src == null) {
+      p.body.append(el("div", { class: "xempty" }, path ? `${path} is not embedded (too large, or over --max-source-mb)` : "no file on this side"));
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    srcLines(p.src).forEach((segs, k) => {
+      const t = el("span", { class: "t" });
+      let fl = "";
+      for (const [s, cls, syn] of segs) {
+        t.append(seg(s, cls, syn));
+        if (cls !== "eq" && !fl && s.trim()) fl = cls;
+      }
+      const d = el("div", { class: "xl" + (fl ? " x" + fl : "") }, el("span", { class: "no" }, String(k + 1)), t);
+      p.lineEls.push(d);
+      frag.append(d);
+    });
+    p.body.append(frag);
+    p.lines = p.lineEls.length;
+    p.scroll.scrollTop = 0;
+    p.last = 0;
+  }
+
+  function applyBands() {
+    for (const p of [PL, PR]) {
+      if (p.src == null) continue;
+      const q = other(p);
+      for (const m of MOVES) {
+        if ((p.isOld ? m.of : m.nf) !== p.path) continue;
+        const a = p.isOld ? m.os : m.ns, b = Math.min(p.isOld ? m.oe : m.ne, p.lines);
+        for (let k = a; k <= b; k++) {
+          const d = p.lineEls[k - 1];
+          d.classList.add("band");
+          d.style.setProperty("--mc", m.color);
+          d.dataset.move = m.i;
+          if (k === a) d.classList.add("btop");
+          if (k === b) d.classList.add("bbot");
+        }
+        const otherPath = p.isOld ? m.nf : m.of;
+        if (otherPath !== q.path && p.lineEls[a - 1]) {
+          const tag = el("span", { class: "xbadge", style: `--mc:${m.color}`, title: "open the other side" },
+            `${p.isOld ? "moved to →" : "← moved from"} ${otherPath}:${p.isOld ? m.ns : m.os}`);
+          tag.onclick = e => { e.stopPropagation(); focusMove(m.i, false); };
+          p.lineEls[a - 1].append(tag);
+        }
+      }
+    }
+  }
+
+  function drawOverview(p) {
+    p.ov.innerHTML = "";
+    if (!p.lines) return;
+    const pct = v => (v / p.lines * 100) + "%";
+    let k = 0;
+    while (k < p.lines) {
+      const d = p.lineEls[k];
+      const key = d.dataset.move != null ? "m" + d.dataset.move
+        : d.classList.contains("xdel") ? "del" : d.classList.contains("xins") ? "ins" : d.classList.contains("xmov") ? "mov" : "";
+      let j = k + 1;
+      while (j < p.lines) {
+        const e = p.lineEls[j];
+        const kj = e.dataset.move != null ? "m" + e.dataset.move
+          : e.classList.contains("xdel") ? "del" : e.classList.contains("xins") ? "ins" : e.classList.contains("xmov") ? "mov" : "";
+        if (kj !== key) break;
+        j++;
+      }
+      if (key) {
+        const color = key[0] === "m" ? MOVES[+key.slice(1)].color
+          : key === "del" ? "var(--deleted)" : key === "ins" ? "var(--added)" : "var(--moved)";
+        p.ov.append(el("div", { style: `top:${pct(k)};height:${pct(j - k)};background:${color}` }));
+      }
+      k = j;
+    }
+    p.ov.append(el("div", { class: "vp" }));
+    drawViewport(p);
+  }
+  function drawViewport(p) {
+    const vp = p.ov.querySelector(".vp");
+    if (!vp || !p.lines) return;
+    const total = PADT + p.lines * LH;
+    vp.style.top = Math.min(100, (p.scroll.scrollTop / total) * 100) + "%";
+    vp.style.height = Math.max(1.5, Math.min(100, (p.scroll.clientHeight / total) * 100)) + "%";
+  }
+
+  const yOf = (p, line) => PADT + (line - 1) * LH - p.scroll.scrollTop;
+  function drawRibbons() {
+    const W = gutter.clientWidth, H = gutter.clientHeight;
+    gutter.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    gutter.innerHTML = "";
+    if (PL.src == null || PR.src == null) return;
+    const c = W / 2;
+    for (const m of MOVES) {
+      if (m.of !== PL.path || m.nf !== PR.path) continue;
+      const y1 = yOf(PL, m.os), y2 = yOf(PL, m.oe + 1), y3 = yOf(PR, m.ns), y4 = yOf(PR, m.ne + 1);
+      if ((y2 < 0 && y4 < 0) || (y1 > H && y3 > H)) continue;
+      const path = sv("path", {
+        d: `M0,${y1} C${c},${y1} ${c},${y3} ${W},${y3} L${W},${y4} C${c},${y4} ${c},${y2} 0,${y2} Z`,
+        class: "ribbon" + (m.i === active ? " on" : "") + (m.i === hover ? " hot" : ""),
+        style: `--mc:${m.color}`,
+      });
+      const t = sv("title");
+      t.textContent = `${m.kind}: ${m.label}  (${m.of}:${m.os}–${m.oe} → ${m.nf}:${m.ns}–${m.ne})`;
+      path.append(t);
+      path.onclick = () => focusMove(m.i, false);
+      path.onmouseenter = () => setHover(m.i);
+      path.onmouseleave = () => setHover(-1);
+      gutter.append(path);
+    }
+  }
+
+  let raf = 0;
+  const drawSoon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawRibbons(); drawViewport(PL); drawViewport(PR); }); };
+  function drawAll() { drawOverview(PL); drawOverview(PR); drawRibbons(); }
+
+  function setScroll(p, v) {
+    const before = p.scroll.scrollTop;
+    p.scroll.scrollTop = Math.max(0, v);
+    if (p.scroll.scrollTop !== before) p.ignore = true;
+  }
+  for (const p of [PL, PR]) {
+    p.scroll.addEventListener("scroll", () => {
+      const d = p.scroll.scrollTop - p.last;
+      p.last = p.scroll.scrollTop;
+      if (p.ignore) p.ignore = false;
+      else if (lock.checked && d) setScroll(other(p), other(p).scroll.scrollTop + d);
+      drawSoon();
+    }, { passive: true });
+    p.ov.addEventListener("click", e => {
+      const r = p.ov.getBoundingClientRect();
+      const frac = (e.clientY - r.top) / r.height;
+      p.scroll.scrollTop = frac * (PADT + p.lines * LH) - p.scroll.clientHeight / 2;
+    });
+    p.body.addEventListener("click", e => {
+      const line = e.target.closest(".xl");
+      if (!line || line.dataset.move == null || e.target.closest(".xbadge")) return;
+      const m = MOVES[+line.dataset.move];
+      const q = other(p);
+      if ((q.isOld ? m.of : m.nf) === q.path && q.src != null) {
+        // align the counterpart with the block that was clicked
+        const ps = p.isOld ? m.os : m.ns, qs = q.isOld ? m.os : m.ns;
+        setScroll(q, q.scroll.scrollTop + (yOf(q, qs) - yOf(p, ps)));
+        active = m.i;
+        pulse(q, qs, q.isOld ? m.oe : m.ne, m.color);
+        updateBar();
+        drawSoon();
+      } else focusMove(m.i, false);
+    });
+    p.body.addEventListener("mouseover", e => {
+      const line = e.target.closest(".xl");
+      setHover(line && line.dataset.move != null ? +line.dataset.move : -1);
+    });
+    p.body.addEventListener("mouseleave", () => setHover(-1));
+  }
+
+  function setHover(i) {
+    if (i === hover) return;
+    hover = i;
+    for (const p of [PL, PR]) {
+      p.body.querySelectorAll(".xl.hot").forEach(n => n.classList.remove("hot"));
+      if (i >= 0) p.body.querySelectorAll(`.xl[data-move="${i}"]`).forEach(n => n.classList.add("hot"));
+    }
+    drawRibbons();
+  }
+
+  function pulse(p, a, b, color) {
+    for (let k = a; k <= Math.min(b, p.lines); k++) {
+      const d = p.lineEls[k - 1];
+      if (!d) continue;
+      if (color && !d.style.getPropertyValue("--mc")) d.style.setProperty("--mc", color);
+      d.classList.remove("pulse"); void d.offsetWidth; d.classList.add("pulse");
+    }
+  }
+
+  function setPair(oldPath, newPath) {
+    if (oldPath === PL.path && newPath === PR.path) return false;
+    renderPane(PL, oldPath);
+    renderPane(PR, newPath);
+    applyBands();
+    return true;
+  }
+
+  const explorer = document.getElementById("explorer");
+  function focusMove(i, scrollPage = true) {
+    if (i < 0 || i >= MOVES.length) return;
+    const m = MOVES[i];
+    active = i;
+    setPair(m.of, m.nf);
+    drawOverview(PL); drawOverview(PR);
+    const target = Math.max(48, PL.scroll.clientHeight / 3);
+    setScroll(PL, PADT + (m.os - 1) * LH - target);
+    setScroll(PR, PADT + (m.ns - 1) * LH - target);
+    pulse(PL, m.os, m.oe); pulse(PR, m.ns, m.ne);
+    updateBar();
+    drawRibbons();
+    if (scrollPage) explorer.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function fileOf(c) {
+    return R.files.find(f => (c.new && f.new_path === c.new.file) || (c.old && f.old_path === c.old.file));
+  }
+  function openChange(id) {
+    const c = byId.get(id);
+    if (!c) return;
+    if (moveByChange.has(id)) return focusMove(moveByChange.get(id));
+    if (!hasSource(c)) return jump(id);
+    const fe = fileOf(c);
+    active = -1;
+    setPair(fe ? fe.old_path : (c.old && c.old.file) || null, fe ? fe.new_path : (c.new && c.new.file) || null);
+    drawOverview(PL); drawOverview(PR);
+    const target = Math.max(48, PL.scroll.clientHeight / 3);
+    const ol = c.old ? c.old.start_line : (c.new ? c.new.start_line : 1);
+    const nl = c.new ? c.new.start_line : ol;
+    setScroll(PL, PADT + (ol - 1) * LH - target);
+    setScroll(PR, PADT + (nl - 1) * LH - target);
+    if (c.old) pulse(PL, c.old.start_line, c.old.end_line, COLOR[c.category]);
+    if (c.new) pulse(PR, c.new.start_line, c.new.end_line, COLOR[c.category]);
+    updateBar(c);
+    drawRibbons();
+    explorer.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  const movesBox = document.getElementById("x-moves");
+  const info = document.getElementById("x-info");
+  MOVES.forEach(m => {
+    const chip = el("span", { class: "xchip", style: `--mc:${m.color}`, "data-i": m.i, title: `${m.of}:${m.os} → ${m.nf}:${m.ns}` },
+      el("i"), el("span", { class: "k" }, m.kind), m.label);
+    chip.onclick = () => focusMove(m.i, false);
+    movesBox.append(chip);
+  });
+  if (!MOVES.length) movesBox.append(el("span", { class: "kbd" }, "no moved code in this diff, pick files below to compare them side by side"));
+
+  function updateBar(change) {
+    movesBox.querySelectorAll(".xchip").forEach(ch => ch.classList.toggle("on", +ch.dataset.i === active));
+    const on = movesBox.querySelector(".xchip.on");
+    if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+    info.innerHTML = "";
+    if (active >= 0) {
+      const m = MOVES[active];
+      info.style.setProperty("--mc", m.color);
+      info.append(el("span", { class: "sw" }), el("span", { class: "badge", style: `--c:${m.color}` }, m.kind), el("span", { class: "name" }, m.label),
+        el("span", { class: "loc" }, `${m.of}:${m.os}–${m.oe}  →  ${m.nf}:${m.ns}–${m.ne}`));
+      if (m.modified) info.append(el("span", { class: "tag" }, "changed while moving"));
+      info.append(el("span", { class: "tag" }, `${active + 1} / ${MOVES.length}`));
+      const d = el("a", {}, "details ↓");
+      d.onclick = () => jump(m.change);
+      info.append(d);
+    } else if (change) {
+      info.append(el("span", { class: "badge", style: `--c:${COLOR[change.category]}` }, change.category), el("span", { class: "name" }, title(change)));
+      const d = el("a", {}, "details ↓");
+      d.onclick = () => jump(change.id);
+      info.append(d);
+    } else {
+      info.append(el("span", { class: "loc" }, "pick a move above, or choose files in the pane headers"));
+    }
+  }
+
+  document.getElementById("x-prev").onclick = () => focusMove(active <= 0 ? MOVES.length - 1 : active - 1, false);
+  document.getElementById("x-next").onclick = () => focusMove(active < 0 || active >= MOVES.length - 1 ? 0 : active + 1, false);
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "j" || e.key === "]") { e.preventDefault(); document.getElementById("x-next").click(); }
+    if (e.key === "k" || e.key === "[") { e.preventDefault(); document.getElementById("x-prev").click(); }
+  });
+  window.addEventListener("resize", drawSoon);
+
+  if (!(R.sources || []).length) document.getElementById("explorer-section").classList.add("hidden");
+  else if (MOVES.length) focusMove(0, false);
+  else {
+    const fe = R.files.find(f => (f.old_path && SRC.old.has(f.old_path)) || (f.new_path && SRC.new.has(f.new_path)));
+    if (fe) { setPair(fe.old_path, fe.new_path); drawAll(); }
+    updateBar();
+  }
+  drawMap();
+})();
+</script>
+</body>
+</html>

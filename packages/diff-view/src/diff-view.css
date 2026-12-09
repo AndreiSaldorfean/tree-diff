@@ -1,0 +1,254 @@
+/* tree-diff side-by-side view.
+ *
+ * Every colour is a --td-* variable that falls back to VS Code's own theme
+ * variables (present inside a VS Code webview), then to Dark+ defaults.
+ * Other hosts (browser extension, standalone app) set the --td-* variables. */
+
+.td-root {
+  --td-bg: var(--vscode-editor-background, #1e1e1e);
+  --td-fg: var(--vscode-editor-foreground, #d4d4d4);
+  --td-ln: var(--vscode-editorLineNumber-foreground, #858585);
+  --td-border: var(--vscode-diffEditor-border, var(--vscode-editorGroup-border, #444));
+  --td-font: var(--vscode-editor-font-family, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  --td-font-size: var(--vscode-editor-font-size, 13px);
+  --td-font-weight: var(--vscode-editor-font-weight, normal);
+
+  --td-ins-line: var(--vscode-diffEditor-insertedLineBackground, rgba(155, 185, 85, 0.2));
+  --td-del-line: var(--vscode-diffEditor-removedLineBackground, rgba(255, 0, 0, 0.2));
+  --td-ins-text: var(--vscode-diffEditor-insertedTextBackground, rgba(156, 204, 44, 0.2));
+  --td-del-text: var(--vscode-diffEditor-removedTextBackground, rgba(255, 0, 0, 0.2));
+  --td-ins-gutter: var(--vscode-diffEditorGutter-insertedLineBackground, var(--td-ins-line));
+  --td-del-gutter: var(--vscode-diffEditorGutter-removedLineBackground, var(--td-del-line));
+  --td-fill: var(--vscode-diffEditor-diagonalFill, rgba(204, 204, 204, 0.2));
+  /* VS Code has no "moved" line colour; purple keeps it distinct from +/- */
+  --td-mov-line: rgba(167, 139, 250, 0.13);
+  --td-mov-text: rgba(167, 139, 250, 0.32);
+  --td-mov-border: #a78bfa;
+  --td-fmt-line: rgba(128, 128, 128, 0.12);
+  --td-anno: var(--vscode-editorCodeLens-foreground, #999);
+  --td-link: var(--vscode-textLink-foreground, #3794ff);
+  --td-fold-bg: var(--vscode-diffEditor-unchangedRegionBackground, rgba(128, 128, 128, 0.1));
+  --td-fold-fg: var(--vscode-diffEditor-unchangedRegionForeground, var(--td-anno));
+  --td-flash: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
+  --td-ruler-ins: var(--vscode-editorOverviewRuler-addedForeground, rgba(88, 140, 60, 0.8));
+  --td-ruler-del: var(--vscode-editorOverviewRuler-deletedForeground, rgba(200, 60, 60, 0.8));
+  --td-ruler-mov: rgba(167, 139, 250, 0.9);
+  --td-ruler-fmt: rgba(128, 128, 128, 0.6);
+  --td-ruler-view: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.3));
+  --td-center-w: 28px;
+  --td-lh: 19px;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  outline: none;
+  background: var(--td-bg);
+  color: var(--td-fg);
+  font-family: var(--td-font);
+  font-size: var(--td-font-size);
+  font-weight: var(--td-font-weight);
+  font-feature-settings: var(--vscode-editor-font-feature-settings, normal);
+}
+
+.td-head {
+  display: grid;
+  grid-template-columns: 1fr var(--td-center-w) 1fr 14px;
+  flex: none;
+  font: 12px var(--vscode-font-family, system-ui, sans-serif);
+  color: var(--td-anno);
+  border-bottom: 1px solid var(--td-border);
+}
+.td-head[hidden] { display: none; }
+.td-head > div { padding: 4px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.td-head { background: var(--vscode-editorGroupHeader-tabsBackground, transparent); }
+.td-cap-dir { opacity: 0.65; }
+.td-cap-name { color: var(--td-fg); font-weight: 600; }
+.td-cap-rest { opacity: 0.8; }
+
+/* cross-file moves: a header band naming each side's file, and the other
+   file's lines drawn in the pane the move left empty */
+.td-peerhead {
+  background: color-mix(in srgb, var(--td-mov-border) 22%, var(--td-bg));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--td-mov-border) 60%, transparent);
+  font: 12px var(--vscode-font-family, system-ui, sans-serif);
+  line-height: var(--td-lh);
+  color: var(--td-fg);
+}
+.td-ph { position: sticky; left: 0; padding: 0 12px; white-space: nowrap; }
+.td-ph-verb { color: var(--td-mov-border); font-weight: 600; margin-right: 4px; }
+.td-ph-lines { opacity: 0.75; }
+.td-ph-sim { opacity: 0.7; font-style: italic; }
+.td-peerhead.td-link { cursor: pointer; }
+.td-peerhead.td-link:hover .td-cap-name { color: var(--td-link); text-decoration: underline; }
+.td-peer .td-ln { font-style: italic; color: color-mix(in srgb, var(--td-mov-border) 70%, var(--td-ln)); }
+
+.td-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--td-center-w) minmax(0, 1fr) 14px;
+}
+
+.td-pane { overflow: auto; position: relative; overscroll-behavior: contain; }
+.td-old { border-right: 1px solid var(--td-border); }
+.td-new { border-left: 1px solid var(--td-border); }
+.td-lines { width: max-content; padding-bottom: 60vh; }
+.td-chunk { content-visibility: auto; }
+
+.td-center { width: var(--td-center-w); height: 100%; display: block; }
+.td-center, .td-acts { grid-column: 2; grid-row: 1; }
+.td-acts { position: relative; overflow: hidden; pointer-events: none; }
+.td-acts-in { position: absolute; inset: 0 0 auto 0; will-change: transform; }
+.td-act {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  width: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent;
+  color: var(--vscode-icon-foreground, var(--td-fg)); font: 15px/1 var(--vscode-font-family, sans-serif);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; pointer-events: auto; opacity: 0.75;
+}
+.td-act:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.25)); }
+.td-acts.td-busy .td-act { opacity: 0.3; cursor: progress; }
+.td-ruler { width: 14px; height: 100%; display: block; cursor: pointer; border-left: 1px solid var(--td-border); }
+
+/* rows */
+.td-row {
+  --tint: transparent;
+  --gtint: var(--tint);
+  position: relative;
+  display: flex;
+  height: var(--td-lh);
+  line-height: var(--td-lh);
+  white-space: pre;
+  tab-size: var(--td-tab-size, 4);
+  background: var(--tint);
+}
+.td-g {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  user-select: none;
+  background: linear-gradient(var(--gtint), var(--gtint)), var(--td-bg);
+}
+.td-ln {
+  width: calc(var(--td-digits, 3) * 1ch + 22px);
+  padding-right: 6px;
+  text-align: right;
+  color: var(--td-ln);
+}
+.td-sign { width: 18px; text-align: center; color: var(--td-ln); opacity: 0.85; }
+.td-c { padding-left: 4px; }
+
+.t-del { --tint: var(--td-del-line); --gtint: var(--td-del-gutter); }
+.t-ins { --tint: var(--td-ins-line); --gtint: var(--td-ins-gutter); }
+.t-mov { --tint: var(--td-mov-line); box-shadow: inset 2px 0 0 var(--td-mov-border); }
+.t-fmt { --tint: var(--td-fmt-line); }
+.t-ws .td-sign::after { content: "·"; opacity: 0.6; }
+
+.d-del { background: var(--td-del-text); }
+.d-ins { background: var(--td-ins-text); }
+.d-mov { background: var(--td-mov-text); }
+.t-mov .d-del { background: var(--td-del-text); }
+.t-mov .d-ins { background: var(--td-ins-text); }
+
+/* filler rows: VS Code's diagonal hatch */
+.td-fill {
+  background-image: linear-gradient(-45deg, var(--td-fill) 12.5%, transparent 12.5%, transparent 50%, var(--td-fill) 50%, var(--td-fill) 62.5%, transparent 62.5%, transparent 100%);
+  background-size: 8px 8px;
+}
+.td-fill-mov { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--td-mov-border) 35%, transparent); }
+
+.td-fold {
+  cursor: pointer;
+  background: var(--td-fold-bg);
+  color: var(--td-fold-fg);
+  font: 12px var(--vscode-font-family, system-ui, sans-serif);
+  line-height: var(--td-lh);
+}
+.td-fold:hover { color: var(--td-link); }
+.td-fold-label { padding-left: 12px; position: sticky; left: 0; }
+
+/* inline labels, styled like CodeLens / inline blame */
+.td-anno {
+  margin-left: 2.5em;
+  color: var(--td-anno);
+  font-style: italic;
+  font-size: 0.92em;
+  user-select: none;
+}
+.td-anno.td-link { cursor: pointer; }
+.td-anno.td-link:hover { color: var(--td-link); text-decoration: underline; }
+.td-anno.k-moved, .td-anno.k-moved-within, .td-anno.k-extracted, .td-anno.k-inlined, .td-anno.k-moved-block { color: color-mix(in srgb, var(--td-mov-border) 80%, var(--td-anno)); }
+
+/* hover a moved block: highlight both ends and the ribbon */
+.td-row.td-hl { box-shadow: inset 3px 0 0 var(--vscode-diffEditor-moveActive-border, #ffa500); }
+.td-ribbon { fill: var(--td-mov-line); stroke: color-mix(in srgb, var(--td-mov-border) 55%, transparent); stroke-width: 1; }
+.td-ribbon.td-hl { fill: var(--td-mov-text); stroke: var(--vscode-diffEditor-moveActive-border, #ffa500); }
+
+.td-flash { animation: td-flash 1.1s ease-out; }
+@keyframes td-flash { from { box-shadow: inset 0 0 0 999px var(--td-flash); } to { box-shadow: inset 0 0 0 999px transparent; } }
+
+/* syntax: --td-s-* are set by the host from the active theme */
+.s-kw, .td-editable .monaco-editor .s-kw { color: var(--td-s-kw, #569cd6); }
+.s-ctl, .td-editable .monaco-editor .s-ctl { color: var(--td-s-ctl, #c586c0); }
+.s-fn, .td-editable .monaco-editor .s-fn { color: var(--td-s-fn, #dcdcaa); }
+.s-mac, .td-editable .monaco-editor .s-mac { color: var(--td-s-mac, var(--td-s-fn, #dcdcaa)); }
+.s-ty, .td-editable .monaco-editor .s-ty { color: var(--td-s-ty, #4ec9b0); }
+.s-str, .td-editable .monaco-editor .s-str { color: var(--td-s-str, #ce9178); }
+.s-esc, .td-editable .monaco-editor .s-esc { color: var(--td-s-esc, #d7ba7d); }
+.s-num, .td-editable .monaco-editor .s-num { color: var(--td-s-num, #b5cea8); }
+.s-com, .td-editable .monaco-editor .s-com { color: var(--td-s-com, #6a9955); font-style: var(--td-s-com-style, normal); }
+.s-var, .td-editable .monaco-editor .s-var { color: var(--td-s-var, #9cdcfe); }
+.s-par, .td-editable .monaco-editor .s-par { color: var(--td-s-par, var(--td-s-var, #9cdcfe)); }
+.s-prop, .td-editable .monaco-editor .s-prop { color: var(--td-s-prop, #9cdcfe); }
+.s-const, .td-editable .monaco-editor .s-const { color: var(--td-s-const, #4fc1ff); }
+.s-bi, .td-editable .monaco-editor .s-bi { color: var(--td-s-bi, #569cd6); }
+.s-attr, .td-editable .monaco-editor .s-attr { color: var(--td-s-attr, #9cdcfe); }
+.s-op, .td-editable .monaco-editor .s-op { color: var(--td-s-op, var(--td-fg)); }
+.s-punc, .td-editable .monaco-editor .s-punc { color: var(--td-s-punc, var(--td-fg)); }
+.s-lbl, .td-editable .monaco-editor .s-lbl { color: var(--td-s-lbl, #c8c8c8); }
+
+.vscode-light .td-root, .td-root[data-theme="light"] {
+  --td-mov-line: rgba(124, 58, 237, 0.08);
+  --td-mov-text: rgba(124, 58, 237, 0.2);
+  --td-mov-border: #7c3aed;
+}
+
+/* scrollbars like VS Code's */
+.td-pane::-webkit-scrollbar { width: 14px; height: 14px; }
+.td-pane::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)); }
+.td-pane::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)); }
+.td-pane::-webkit-scrollbar-corner { background: transparent; }
+.td-old::-webkit-scrollbar { width: 0; }
+
+/* ---- editable view (Monaco) ---------------------------------------- */
+.td-editable .td-ed { min-width: 0; height: 100%; overflow: hidden; }
+.td-editable .td-old { border-right: 1px solid var(--td-border); }
+.td-editable .td-new { border-left: 1px solid var(--td-border); }
+.td-editable .monaco-editor .td-line { background: var(--tint); }
+.td-editable .monaco-editor .td-margin { background: var(--gtint); }
+.td-editable .monaco-editor .td-sign { text-align: center; color: var(--td-ln); width: 18px !important; margin-left: 2px; }
+.td-editable .monaco-editor .td-sign.t-del::before { content: "−"; }
+.td-editable .monaco-editor .td-sign.t-ins::before { content: "+"; }
+.td-editable .monaco-editor .td-sign.t-mov::before { content: "⇄"; }
+.td-editable .monaco-editor .td-sign.t-fmt::before { content: "≈"; }
+.td-editable .monaco-editor .td-sign.t-ws::before { content: "·"; opacity: 0.6; }
+.td-editable .monaco-editor .td-line.t-mov { box-shadow: inset 2px 0 0 var(--td-mov-border); }
+.td-editable .monaco-editor .td-flash { animation: td-flash 1.1s ease-out; }
+.td-editable .monaco-editor .td-anno { margin-left: 2.5em; }
+
+.td-zone { min-width: 100%; font-family: var(--td-font); font-size: var(--td-font-size); }
+.td-zone .td-row { min-width: 100%; }
+.td-zone .td-g { display: none; }
+.td-zone .td-peer .td-c { padding-left: 0; }
+.td-zone-margin { height: 100%; }
+.td-zm { height: var(--td-lh); line-height: var(--td-lh); display: flex; justify-content: flex-end; font-family: var(--td-font); font-size: var(--td-font-size); color: var(--td-ln); }
+.td-zm.t-mov { background: var(--td-mov-line); }
+.td-zm .td-ln { width: auto; padding-right: 0; font-style: italic; color: color-mix(in srgb, var(--td-mov-border) 70%, var(--td-ln)); }
+.td-zm .td-sign { width: 20px; }
+.td-zm.td-peerhead { background: color-mix(in srgb, var(--td-mov-border) 22%, var(--td-bg)); }
+.td-zm.td-fold { background: var(--td-fold-bg); }

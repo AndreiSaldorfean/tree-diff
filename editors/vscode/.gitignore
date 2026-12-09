@@ -1,0 +1,6 @@
+node_modules/
+out/
+*.vsix
+media/webview.js
+media/diff-view.css
+media/monaco/
