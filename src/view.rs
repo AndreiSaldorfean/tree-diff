@@ -146,9 +146,21 @@ struct Move {
 }
 
 fn moves(a: &Analysis, keep: impl Fn(&Change) -> bool) -> Vec<Move> {
+    let is_move = |c: &Change| !c.nested && (c.tags.contains(&"moved") || c.tags.contains(&"moved-within"));
+    let candidates: Vec<&Change> = a.report.changes.iter().filter(|c| is_move(c) && c.old.is_some() && c.new.is_some()).collect();
+    // A move inside another move between the same two files (a function of
+    // a module that moved as a whole) is shown by the outer one; marking it
+    // too would cut the outer move into pieces.
+    let inside = |c: &Change, outer: &Change| {
+        let within = |a: &crate::model::Loc, b: &crate::model::Loc| {
+            a.file == b.file && b.start_line <= a.start_line && a.end_line <= b.end_line && (a.start_line, a.end_line) != (b.start_line, b.end_line)
+        };
+        let (Some(co), Some(cn), Some(oo), Some(on)) = (&c.old, &c.new, &outer.old, &outer.new) else { return false };
+        within(co, oo) && within(cn, on)
+    };
     let mut out = Vec::new();
     for c in &a.report.changes {
-        if c.nested || !(c.tags.contains(&"moved") || c.tags.contains(&"moved-within")) || !keep(c) {
+        if !is_move(c) || !keep(c) || candidates.iter().any(|o| o.id != c.id && inside(c, o)) {
             continue;
         }
         let (Some(o), Some(n)) = (&c.old, &c.new) else { continue };
@@ -162,7 +174,12 @@ fn moves(a: &Analysis, keep: impl Fn(&Change) -> bool) -> Vec<Move> {
         let pairs = pair_lines(&ok[or[0]..or[1]], &nk[nr[0]..nr[1]]);
         // Trim unmatched lines off both ends (stray comments attached to the
         // entity on one side only): they stay in the normal alignment.
-        let matched = |p: &[Option<usize>; 2]| p[0].is_some_and(|x| p[1].is_some_and(|y| ok[or[0] + x] == nk[nr[0] + y]));
+        // A line of only punctuation (a lone `}`) matches anywhere, so it
+        // doesn't count: else a rewritten function trims down to its brace.
+        let meaningful = |l: usize| a.old[of].src[a.old[of].line_range(l)].chars().any(|ch| ch.is_alphanumeric());
+        let matched = |p: &[Option<usize>; 2]| {
+            p[0].is_some_and(|x| p[1].is_some_and(|y| ok[or[0] + x] == nk[nr[0] + y] && meaningful(or[0] + x)))
+        };
         let (first, last) = match (pairs.iter().position(matched), pairs.iter().rposition(matched)) {
             (Some(f), Some(l)) => (f, l),
             _ => (0, pairs.len().saturating_sub(1)),
@@ -203,10 +220,13 @@ fn file_view(a: &Analysis, of: Option<usize>, nf: Option<usize>) -> FileView {
     let (changes, fragments) = (&a.report.changes[..], &a.report.fragments[..]);
     let old: SideRef = of.map(|i| (&a.old[i], a.old_cls[i].as_slice()));
     let new: SideRef = nf.map(|i| (&a.new[i], a.new_cls[i].as_slice()));
-    let mvs = moves(a, |c| {
+    let mut mvs = moves(a, |c| {
         c.old.as_ref().is_some_and(|l| old.is_some_and(|(f, _)| f.path == l.file))
             || c.new.as_ref().is_some_and(|l| new.is_some_and(|(f, _)| f.path == l.file))
     });
+    // Smaller moves claim their lines first: a method that went elsewhere
+    // inside a block that moved to another file shows where it really went.
+    mvs.sort_by_key(|m| (m.old[1] - m.old[0] + m.new[1] - m.new[0], m.change));
     let old_path = old.map(|(f, _)| f.path.clone());
     let new_path = new.map(|(f, _)| f.path.clone());
     let mut old_lines = old.map(|(f, c)| lines_in(f, c, 0, f.line_count())).unwrap_or_default();
