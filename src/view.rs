@@ -174,14 +174,14 @@ fn moves(a: &Analysis, keep: impl Fn(&Change) -> bool) -> Vec<Move> {
         let pairs = pair_lines(&ok[or[0]..or[1]], &nk[nr[0]..nr[1]]);
         // Trim unmatched lines off both ends (stray comments attached to the
         // entity on one side only): they stay in the normal alignment.
-        // A line of only punctuation (a lone `}`) matches anywhere, so it
-        // doesn't count: else a rewritten function trims down to its brace.
+        // A line of only punctuation (a lone `}`) matches anywhere: it only
+        // counts once a real line matched too, else a rewritten function
+        // trims down to its brace (and a moved one keeps its closing brace).
         let meaningful = |l: usize| a.old[of].src[a.old[of].line_range(l)].chars().any(|ch| ch.is_alphanumeric());
-        let matched = |p: &[Option<usize>; 2]| {
-            p[0].is_some_and(|x| p[1].is_some_and(|y| ok[or[0] + x] == nk[nr[0] + y] && meaningful(or[0] + x)))
-        };
+        let matched = |p: &[Option<usize>; 2]| p[0].is_some_and(|x| p[1].is_some_and(|y| ok[or[0] + x] == nk[nr[0] + y]));
+        let real = pairs.iter().any(|p| matched(p) && p[0].is_some_and(|x| meaningful(or[0] + x)));
         let (first, last) = match (pairs.iter().position(matched), pairs.iter().rposition(matched)) {
-            (Some(f), Some(l)) => (f, l),
+            (Some(f), Some(l)) if real => (f, l),
             _ => (0, pairs.len().saturating_sub(1)),
         };
         let rows: Vec<[Option<usize>; 2]> = pairs
