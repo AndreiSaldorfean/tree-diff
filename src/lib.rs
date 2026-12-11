@@ -7,6 +7,7 @@
 pub mod engine;
 pub mod history;
 pub mod lang;
+pub mod linemove;
 pub mod model;
 pub mod parse;
 pub mod render_html;

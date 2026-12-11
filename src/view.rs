@@ -22,6 +22,7 @@ use crate::parse::ParsedFile;
 use serde::Serialize;
 use similar::{capture_diff_slices_deadline, Algorithm, DiffTag};
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
@@ -114,9 +115,11 @@ pub struct Target {
 /// Views for the changed files, optionally limited to `only` (matched
 /// against either side's path).
 pub fn build_views(a: &Analysis, only: &[String]) -> Vec<FileView> {
+    use rayon::prelude::*;
+    let set = MoveSet::new(a);
     a.report
         .files
-        .iter()
+        .par_iter()
         .filter(|fe| {
             only.is_empty()
                 || only.iter().any(|p| fe.old_path.as_ref() == Some(p) || fe.new_path.as_ref() == Some(p))
@@ -124,7 +127,7 @@ pub fn build_views(a: &Analysis, only: &[String]) -> Vec<FileView> {
         .map(|fe| {
             let of = fe.old_path.as_ref().and_then(|p| a.old.iter().position(|f| &f.path == p));
             let nf = fe.new_path.as_ref().and_then(|p| a.new.iter().position(|f| &f.path == p));
-            let mut v = file_view(a, of, nf);
+            let mut v = file_view(a, &set, of, nf);
             v.status = fe.status;
             v.language = fe.language;
             v
@@ -134,18 +137,95 @@ pub fn build_views(a: &Analysis, only: &[String]) -> Vec<FileView> {
 
 type SideRef<'a> = Option<(&'a ParsedFile, &'a [Cls])>;
 
-/// One moved entity: line ranges on both sides (trimmed to the lines that
-/// actually correspond) and their line-by-line alignment.
+/// One move: line ranges on both sides (trimmed to the lines that actually
+/// correspond) and their line-by-line alignment.
 struct Move {
+    /// the engine's change, or (for moves found on lines) an id past them
     change: usize,
     old_file: usize,
     new_file: usize,
     old: [usize; 2],
     new: [usize; 2],
     rows: Vec<[Option<usize>; 2]>,
+    similarity: Option<f64>,
+    modified: bool,
+    /// the moved entity's name, if the engine found it as one
+    name: Option<String>,
 }
 
-fn moves(a: &Analysis, keep: impl Fn(&Change) -> bool) -> Vec<Move> {
+/// Every move of the changeset, and the line keys of every file.
+struct MoveSet {
+    moves: Vec<Move>,
+    old_keys: Vec<Vec<u64>>,
+    new_keys: Vec<Vec<u64>>,
+}
+
+impl MoveSet {
+    fn new(a: &Analysis) -> Self {
+        let indent = |f: &ParsedFile| f.lang.is_some_and(|l| l.name == "python");
+        let old_keys: Vec<Vec<u64>> = a.old.iter().map(|f| keys(f, indent(f))).collect();
+        let new_keys: Vec<Vec<u64>> = a.new.iter().map(|f| keys(f, indent(f))).collect();
+
+        // The plain line diff of every file pair: whatever the parser makes of
+        // the code, a move takes lines out of one place and puts them in another.
+        // Indentation never matters for telling that code moved.
+        let ol: Vec<crate::linemove::Lines> = a.old.iter().map(crate::linemove::Lines::of_file).collect();
+        let nl: Vec<crate::linemove::Lines> = a.new.iter().map(crate::linemove::Lines::of_file).collect();
+        let pairs: Vec<(Option<usize>, Option<usize>)> = a
+            .report
+            .files
+            .iter()
+            .map(|fe| {
+                let of = fe.old_path.as_ref().and_then(|p| a.old.iter().position(|f| &f.path == p));
+                let nf = fe.new_path.as_ref().and_then(|p| a.new.iter().position(|f| &f.path == p));
+                (of, nf)
+            })
+            .collect();
+        let changed = crate::linemove::changed_lines(&ol, &nl, &pairs);
+
+        let mut moves = entity_moves(a, &old_keys, &new_keys, &changed);
+
+        // Moves the parser can't see (code in macros, `#if` blocks,
+        // declarations, part of a function): found on lines alone.
+        let mut taken_old: Vec<Vec<bool>> = old_keys.iter().map(|k| vec![false; k.len()]).collect();
+        let mut taken_new: Vec<Vec<bool>> = new_keys.iter().map(|k| vec![false; k.len()]).collect();
+        for m in &moves {
+            for r in &m.rows {
+                if let Some(o) = r[0] {
+                    taken_old[m.old_file][o] = true;
+                }
+                if let Some(n) = r[1] {
+                    taken_new[m.new_file][n] = true;
+                }
+            }
+        }
+        let first_id = a.report.changes.len();
+        for (k, lm) in crate::linemove::find(&ol, &nl, changed, &taken_old, &taken_new).into_iter().enumerate() {
+            moves.push(Move {
+                change: first_id + k,
+                old_file: lm.old_file,
+                new_file: lm.new_file,
+                old: lm.old,
+                new: lm.new,
+                modified: lm.similarity < 1.0,
+                similarity: Some(lm.similarity),
+                rows: lm.rows,
+                name: None,
+            });
+        }
+        // Smaller moves claim their lines first: a method that went elsewhere
+        // inside a block that moved to another file shows where it really went.
+        moves.sort_by_key(|m| (m.old[1] - m.old[0] + m.new[1] - m.new[0], m.change));
+        MoveSet { moves, old_keys, new_keys }
+    }
+}
+
+/// Entities matched across a move must be at least this similar to show as moved.
+const MIN_MOVE_SIMILARITY: f64 = 0.5;
+
+/// Entities the engine found moved (to another file, or out of order).
+/// `changed`: the removed / added lines of the plain line diff.
+fn entity_moves(a: &Analysis, old_keys: &[Vec<u64>], new_keys: &[Vec<u64>], changed: &(Vec<Vec<bool>>, Vec<Vec<bool>>)) -> Vec<Move> {
     let is_move = |c: &Change| !c.nested && (c.tags.contains(&"moved") || c.tags.contains(&"moved-within"));
     let candidates: Vec<&Change> = a.report.changes.iter().filter(|c| is_move(c) && c.old.is_some() && c.new.is_some()).collect();
     // A move inside another move between the same two files (a function of
@@ -158,19 +238,28 @@ fn moves(a: &Analysis, keep: impl Fn(&Change) -> bool) -> Vec<Move> {
         let (Some(co), Some(cn), Some(oo), Some(on)) = (&c.old, &c.new, &outer.old, &outer.new) else { return false };
         within(co, oo) && within(cn, on)
     };
+    let mut by_file: HashMap<(&str, &str), Vec<&Change>> = HashMap::new();
+    for c in &candidates {
+        by_file.entry((c.old.as_ref().unwrap().file.as_str(), c.new.as_ref().unwrap().file.as_str())).or_default().push(c);
+    }
+    let old_index: HashMap<&str, usize> = a.old.iter().enumerate().map(|(i, f)| (f.path.as_str(), i)).collect();
+    let new_index: HashMap<&str, usize> = a.new.iter().enumerate().map(|(i, f)| (f.path.as_str(), i)).collect();
     let mut out = Vec::new();
-    for c in &a.report.changes {
-        if !is_move(c) || !keep(c) || candidates.iter().any(|o| o.id != c.id && inside(c, o)) {
+    for c in &candidates {
+        let (Some(o), Some(n)) = (&c.old, &c.new) else { continue };
+        // a namesake rewritten beyond recognition didn't move: it was replaced
+        if c.similarity.is_some_and(|s| s < MIN_MOVE_SIMILARITY) {
             continue;
         }
-        let (Some(o), Some(n)) = (&c.old, &c.new) else { continue };
-        let (Some(of), Some(nf)) = (a.old.iter().position(|f| f.path == o.file), a.new.iter().position(|f| f.path == n.file)) else {
+        if by_file[&(o.file.as_str(), n.file.as_str())].iter().any(|outer| outer.id != c.id && inside(c, outer)) {
             continue;
-        };
-        let indent = a.new[nf].lang.is_some_and(|l| l.name == "python");
-        let ok = keys(&a.old[of], indent);
-        let nk = keys(&a.new[nf], indent);
+        }
+        let (Some(&of), Some(&nf)) = (old_index.get(o.file.as_str()), new_index.get(n.file.as_str())) else { continue };
+        let (ok, nk) = (&old_keys[of], &new_keys[nf]);
         let (or, nr) = ([o.start_line - 1, o.end_line.min(ok.len())], [n.start_line - 1, n.end_line.min(nk.len())]);
+        if or[0] >= or[1] || nr[0] >= nr[1] {
+            continue;
+        }
         let pairs = pair_lines(&ok[or[0]..or[1]], &nk[nr[0]..nr[1]]);
         // Trim unmatched lines off both ends (stray comments attached to the
         // entity on one side only): they stay in the normal alignment.
@@ -197,7 +286,33 @@ fn moves(a: &Analysis, keep: impl Fn(&Change) -> bool) -> Vec<Move> {
                 _ => fallback,
             }
         };
-        out.push(Move { change: c.id, old_file: of, new_file: nf, old: span(0, or), new: span(1, nr), rows });
+        // The line diff must agree that the code left one place and arrived
+        // at the other: a parser confused by a macro can see functions
+        // reordered that never moved.
+        let share = |lines: &mut dyn Iterator<Item = usize>, f: &ParsedFile, flags: &[bool]| {
+            let (mut all, mut hit) = (0, 0);
+            for l in lines.filter(|&l| f.src[f.line_range(l)].chars().any(|ch| ch.is_alphanumeric())) {
+                all += 1;
+                hit += flags[l] as usize;
+            }
+            if all == 0 { 0.0 } else { hit as f64 / all as f64 }
+        };
+        let gone = share(&mut rows.iter().filter_map(|r| r[0]), &a.old[of], &changed.0[of]);
+        let came = share(&mut rows.iter().filter_map(|r| r[1]), &a.new[nf], &changed.1[nf]);
+        if gone < 0.5 || came < 0.5 {
+            continue;
+        }
+        out.push(Move {
+            change: c.id,
+            old_file: of,
+            new_file: nf,
+            old: span(0, or),
+            new: span(1, nr),
+            similarity: c.similarity,
+            modified: c.tags.contains(&"modified"),
+            name: Some(o.name.clone()),
+            rows,
+        });
     }
     out
 }
@@ -216,31 +331,26 @@ fn pair_lines(a: &[u64], b: &[u64]) -> Vec<[Option<usize>; 2]> {
     out
 }
 
-fn file_view(a: &Analysis, of: Option<usize>, nf: Option<usize>) -> FileView {
+fn file_view(a: &Analysis, set: &MoveSet, of: Option<usize>, nf: Option<usize>) -> FileView {
     let (changes, fragments) = (&a.report.changes[..], &a.report.fragments[..]);
     let old: SideRef = of.map(|i| (&a.old[i], a.old_cls[i].as_slice()));
     let new: SideRef = nf.map(|i| (&a.new[i], a.new_cls[i].as_slice()));
-    let mut mvs = moves(a, |c| {
-        c.old.as_ref().is_some_and(|l| old.is_some_and(|(f, _)| f.path == l.file))
-            || c.new.as_ref().is_some_and(|l| new.is_some_and(|(f, _)| f.path == l.file))
-    });
-    // Smaller moves claim their lines first: a method that went elsewhere
-    // inside a block that moved to another file shows where it really went.
-    mvs.sort_by_key(|m| (m.old[1] - m.old[0] + m.new[1] - m.new[0], m.change));
+    let mvs: Vec<&Move> = set.moves.iter().filter(|m| of == Some(m.old_file) || nf == Some(m.new_file)).collect();
     let old_path = old.map(|(f, _)| f.path.clone());
     let new_path = new.map(|(f, _)| f.path.clone());
     let mut old_lines = old.map(|(f, c)| lines_in(f, c, 0, f.line_count())).unwrap_or_default();
     let mut new_lines = new.map(|(f, c)| lines_in(f, c, 0, f.line_count())).unwrap_or_default();
-    let indent = new.or(old).and_then(|(f, _)| f.lang).is_some_and(|l| l.name == "python");
-    let old_keys: Vec<u64> = old.map(|(f, _)| keys(f, indent)).unwrap_or_default();
-    let new_keys: Vec<u64> = new.map(|(f, _)| keys(f, indent)).unwrap_or_default();
+    let old_keys: &[u64] = of.map_or(&[], |i| set.old_keys[i].as_slice());
+    let new_keys: &[u64] = nf.map_or(&[], |i| set.new_keys[i].as_slice());
 
     // Lines of moved entities, tagged with their change id.
     let mut old_moved: Vec<Option<usize>> = vec![None; old_lines.len()];
     let mut new_moved: Vec<Option<usize>> = vec![None; new_lines.len()];
     let mut peers: Vec<Peer> = Vec::new();
-    let mut peer_of: Vec<(usize, usize)> = Vec::new(); // (change, peer index)
-    for m in &mvs {
+    // (change, the side the peer is drawn on, peer index)
+    let mut peer_of: Vec<(usize, &'static str, usize)> = Vec::new();
+    let mut within: Vec<&Move> = Vec::new();
+    for &m in &mvs {
         let on_old = of == Some(m.old_file);
         let on_new = nf == Some(m.new_file);
         if on_old {
@@ -249,29 +359,38 @@ fn file_view(a: &Analysis, of: Option<usize>, nf: Option<usize>) -> FileView {
         if on_new {
             mark(&mut new_moved, m.new[0], m.new[1], m.change);
         }
-        if on_old == on_new {
-            continue; // moved within this file: both ends are already here
+        if !on_old && !on_new {
+            continue;
         }
-        // the other end lives in another file: bring it in as a peer
-        let c = &changes[m.change];
-        let (pf, pcls, prange, side, local, local_i, peer_i) = if on_new {
-            (&a.old[m.old_file], &a.old_cls[m.old_file], m.old, "old", m.new, 1, 0)
-        } else {
-            (&a.new[m.new_file], &a.new_cls[m.new_file], m.new, "new", m.old, 0, 1)
+        // Each end of the move gets the other end as its peer, shown next to
+        // it: from another file, or (moved within this file) from this one.
+        let mut add_peer = |moved_out: bool| {
+            let (pf, pcls, prange, side, local, local_i, peer_i) = if moved_out {
+                (&a.new[m.new_file], &a.new_cls[m.new_file], m.new, "new", m.old, 0, 1)
+            } else {
+                (&a.old[m.old_file], &a.old_cls[m.old_file], m.old, "old", m.new, 1, 0)
+            };
+            peer_of.push((m.change, side, peers.len()));
+            peers.push(Peer {
+                change: m.change,
+                side,
+                file: pf.path.clone(),
+                start: prange[0],
+                end: prange[1],
+                lines: lines_in(pf, pcls, prange[0], prange[1]),
+                rows: m.rows.iter().map(|r| [r[local_i], r[peer_i]]).collect(),
+                local,
+                similarity: m.similarity,
+                modified: m.modified,
+            });
         };
-        peer_of.push((m.change, peers.len()));
-        peers.push(Peer {
-            change: m.change,
-            side,
-            file: pf.path.clone(),
-            start: prange[0],
-            end: prange[1],
-            lines: lines_in(pf, pcls, prange[0], prange[1]),
-            rows: m.rows.iter().map(|r| [r[local_i], r[peer_i]]).collect(),
-            local,
-            similarity: c.similarity,
-            modified: c.tags.contains(&"modified"),
-        });
+        if on_old && on_new {
+            within.push(m); // moved within this file: both ends are here
+            add_peer(true);
+            add_peer(false);
+        } else {
+            add_peer(on_old);
+        }
     }
 
     // Entities matched within this file pair (and not moved) anchor the
@@ -294,7 +413,7 @@ fn file_view(a: &Analysis, of: Option<usize>, nf: Option<usize>) -> FileView {
             anchors.push(a);
         }
     }
-    let rows = align(&old_keys, &new_keys, &old_moved, &new_moved, &anchors);
+    let rows = align(old_keys, new_keys, &old_moved, &new_moved, &anchors);
     let raw_eq = |o: usize, n: usize| {
         let (of, nf) = (old.unwrap().0, new.unwrap().0);
         of.src[of.line_range(o)] == nf.src[nf.line_range(n)]
@@ -329,6 +448,9 @@ fn file_view(a: &Analysis, of: Option<usize>, nf: Option<usize>) -> FileView {
                 let (mut bo, mut bn) = (b.o, b.n);
                 // eq/ws rows must stay paired one to one
                 let paired_ok = !matches!(k, "eq" | "ws") || (bo.is_some() && bn.is_some());
+                // the two ends of a move within the file stay apart (each has its own peer)
+                let same_end = k != "mov" || (bo.is_some() == o.is_some() && bn.is_some() == n.is_some());
+                let paired_ok = paired_ok && same_end;
                 if paired_ok && extend(&mut bo, o) && extend(&mut bn, n) {
                     b.o = bo;
                     b.n = bn;
@@ -336,7 +458,9 @@ fn file_view(a: &Analysis, of: Option<usize>, nf: Option<usize>) -> FileView {
                 }
             }
         }
-        let peer = change.and_then(|c| peer_of.iter().find(|p| p.0 == c)).map(|p| p.1);
+        // a block on one side has its peer on the other (the side it leaves empty)
+        let empty = if o.is_some() { "new" } else { "old" };
+        let peer = change.and_then(|c| peer_of.iter().find(|p| p.0 == c && p.1 == empty)).map(|p| p.2);
         blocks.push(Block { k, o: o.map(|l| [l, l + 1]), n: n.map(|l| [l, l + 1]), change, peer });
     }
 
@@ -371,6 +495,39 @@ fn file_view(a: &Analysis, of: Option<usize>, nf: Option<usize>) -> FileView {
     let mut annotations = annotations(old_path.as_deref(), new_path.as_deref(), changes, fragments);
     // cross-file moves are labelled by their peer's header instead
     annotations.retain(|an| an.kind != "moved" || !peers.iter().any(|p| Some(p.change) == an.change));
+
+    // a moved block shows where it went: token-level notes inside it are noise
+    let moved_line = |side: &str, l: usize| if side == "old" { old_moved.get(l).is_some_and(|m| m.is_some()) } else { new_moved.get(l).is_some_and(|m| m.is_some()) };
+    // (and blocks moved between functions show as moves now, found on lines)
+    annotations.retain(|an| an.kind != "moved-block" && (!matches!(an.kind, "extracted" | "inlined") || !moved_line(an.side, an.line)));
+    // moves within the file found on lines: say where each end went
+    for m in within.iter().filter(|m| m.name.is_none()) {
+        let (Some(op), Some(np)) = (&old_path, &new_path) else { continue };
+        let up = m.new[0] < m.old[0];
+        let arrow = if up { "↑" } else { "↓" };
+        let span = |r: [usize; 2]| if r[1] - r[0] > 1 { format!("lines {}–{}", r[0] + 1, r[1]) } else { format!("line {}", r[0] + 1) };
+        let modified = match m.similarity {
+            Some(s) if s < 1.0 => format!(" · modified, {:.0}% similar", s * 100.0),
+            _ => String::new(),
+        };
+        annotations.push(Annotation {
+            side: "old",
+            line: m.old[0],
+            kind: "moved-within",
+            text: format!("{arrow} moved to {}{modified}", span(m.new)),
+            change: Some(m.change),
+            target: Some(Target { side: "new", file: np.clone(), line: m.new[0] }),
+        });
+        annotations.push(Annotation {
+            side: "new",
+            line: m.new[0],
+            kind: "moved-within",
+            text: format!("{arrow} moved from {}{modified}", span(m.old)),
+            change: Some(m.change),
+            target: Some(Target { side: "old", file: op.clone(), line: m.old[0] }),
+        });
+    }
+    annotations.sort_by_key(|a| (a.side, a.line));
     FileView { old_path, new_path, status: "modified", language: None, old_lines, new_lines, blocks, annotations, peers }
 }
 
