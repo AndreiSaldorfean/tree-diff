@@ -1,0 +1,59 @@
+schema: 1
+github:
+  link_branches: true
+  reference_issue: true
+  require_milestone: false
+  close_on: develop_merge
+workflow:
+  integration: develop
+  tickets: true
+  merge: merge
+  gitflow: true
+  routes:
+    feature:
+      from: develop
+      merge_into:
+      - develop
+    hotfix:
+      from: main
+      merge_into:
+      - main
+      - develop
+    release:
+      from: develop
+      merge_into:
+      - main
+      - develop
+branch:
+  main: main
+  format: '{type}/{issue}-{description}'
+  direct_commits: false
+commit:
+  format: '{type}({scope}): {subject}'
+  max_subject_length: 72
+  body: required
+  scopes:
+  - core
+  - cli
+  - tests
+  - docs
+  types:
+    breaking: major
+    chore: none
+    ci: none
+    docs: none
+    feat: minor
+    fix: patch
+    perf: patch
+    refactor: none
+    test: none
+  lowercase_subject: false
+  no_trailing_period: false
+release:
+  initial: 0.0.0
+  tag_format: v{version}
+  changelog: true
+  start_after: 598e690f021792f5f5bd673afba0b9b290c52c8b
+  strategy: manual
+  milestone: null
+  required_checks: []
