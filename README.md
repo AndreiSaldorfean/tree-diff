@@ -106,6 +106,24 @@ their new location, and highlighting within lines comes from the token diff.
 - **Standalone app**: a Tauri/Electron shell around `diff-view` that links
   the Rust crate directly.
 
+## Tests
+
+[tree-diff-test-suite](https://github.com/AndreiSaldorfean/tree-diff-test-suite),
+the `tests/suite` submodule, holds small real changes to C code, each with what
+tree-diff should show, checked against numbered rules (its `SPEC.md`).
+
+```sh
+git submodule update --init
+cargo test --release --test suite -- --nocapture
+SUITE_CASE=05 cargo test --release --test suite -- --nocapture   # one case
+```
+
+A full run rewrites [`tests/suite-report.md`](tests/suite-report.md): one row
+per case, and for each failure what was expected and what tree-diff showed.
+The cases that fail today, the bugs still to fix, are listed in
+`tests/suite-known-failures.txt`. Any other failure fails the test, and so does
+a listed case that starts to pass.
+
 ## Why not just git? Why not difftastic?
 
 Git alone gets part of the way:

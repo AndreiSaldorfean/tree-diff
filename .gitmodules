@@ -1,0 +1,3 @@
+[submodule "tests/suite"]
+	path = tests/suite
+	url = https://github.com/AndreiSaldorfean/tree-diff-test-suite.git
