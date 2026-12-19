@@ -3,6 +3,5 @@
 # fails until it is taken off this list (so the list can only shrink).
 # One case id per line; text after # is a note.
 
-c/21-no-move-lookalike             # M9: two shared lines pair link_reset with link_close as a move
 c/32-loop-into-other-function      # M5: shows count_codes' header moving up instead of the loop moving down
 c/65-two-helpers-extracted         # M5/F1: both helpers shown as one move, new lines between them included

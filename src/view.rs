@@ -289,6 +289,16 @@ fn entity_moves(a: &Analysis, old_keys: &[Vec<u64>], new_keys: &[Vec<u64>], chan
                 last += 1;
             }
         }
+        // A function that changed its name as well as its place must still
+        // be mostly the same lines: else it's one function deleted and
+        // another, of the same shape, added (link_reset / link_close).
+        if o.name != n.name {
+            let lines: Vec<&[Option<usize>; 2]> = pairs.iter().filter(|p| p[0].is_some_and(|x| meaningful(or[0] + x))).collect();
+            let same = lines.iter().filter(|p| matched(p)).count();
+            if 2 * same < lines.len() {
+                continue;
+            }
+        }
         let rows: Vec<[Option<usize>; 2]> = pairs
             .get(first..=last)
             .unwrap_or(&[])

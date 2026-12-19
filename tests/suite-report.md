@@ -4,7 +4,7 @@ Written by `cargo test --release --test suite`. Do not edit by hand.
 
 Suite: `365e898`
 
-**69 of 72 cases pass.**
+**70 of 72 cases pass.**
 
 | case | rules | result |
 |---|---|---|
@@ -28,7 +28,7 @@ Suite: `365e898`
 | c/18-to-header-as-static-inline A function moves to a header as static inline | M1, M3, M4 | pass |
 | c/19-no-move-reindented Code wrapped in an if block | M8 | pass |
 | c/20-no-move-copied A function is copied | M7 | pass |
-| [c/21-no-move-lookalike A function replaced by a lookalike elsewhere](#c21-no-move-lookalike) | M9 | **fail** (3) · known |
+| c/21-no-move-lookalike A function replaced by a lookalike elsewhere | M9 | pass |
 | c/22-no-move-repeated-lines A switch gains a case | M9 | pass |
 | c/23-split-into-two-files A file split in three | M1, M10 | pass |
 | c/24-two-files-merged Two files merged into one | M1, M10 | pass |
@@ -82,31 +82,6 @@ Suite: `365e898`
 | c/72-long-function-moved A 43-line state machine moves | M1, M9 | pass |
 
 ## Failures
-
-### c21-no-move-lookalike
-
-**A function replaced by a lookalike elsewhere** · rules M9 · [case](https://github.com/AndreiSaldorfean/tree-diff-test-suite/tree/main/cases/c/21-no-move-lookalike)
-
-Problems:
-
-- M: links to the wrong place: move link.c:14-19 -> util.c:14-19
-- M: shown as moved but didn't move (new side): util.c:14-19
-- M: shown as moved but didn't move (old side): link.c:14-19
-
-Expected:
-
-```
-none
-```
-
-tree-diff showed:
-
-```
-move link.c:14-19 -> util.c:14-19
-file modified link.c
-file modified util.c
-change moved link_reset -> link_close  (renamed, modified)
-```
 
 ### c32-loop-into-other-function
 
