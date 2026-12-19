@@ -3,9 +3,5 @@
 # fails until it is taken off this list (so the list can only shrink).
 # One case id per line; text after # is a note.
 
-c/11-switch-case-within-switch     # M2/M5: the moved case's last line (break) is left out of the move
-c/18-to-header-as-static-inline    # M3/M4: the edited comment and signature are left out of the move
-c/21-no-move-lookalike             # M9: two shared lines pair link_reset with link_close as a move
 c/32-loop-into-other-function      # M5: shows count_codes' header moving up instead of the loop moving down
-c/44-moved-and-renamed             # R3/M3: the renamed signature line is left out of the move
 c/65-two-helpers-extracted         # M5/F1: both helpers shown as one move, new lines between them included

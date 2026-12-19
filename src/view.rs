@@ -269,10 +269,36 @@ fn entity_moves(a: &Analysis, old_keys: &[Vec<u64>], new_keys: &[Vec<u64>], chan
         let meaningful = |l: usize| a.old[of].src[a.old[of].line_range(l)].chars().any(|ch| ch.is_alphanumeric());
         let matched = |p: &[Option<usize>; 2]| p[0].is_some_and(|x| p[1].is_some_and(|y| ok[or[0] + x] == nk[nr[0] + y]));
         let real = pairs.iter().any(|p| matched(p) && p[0].is_some_and(|x| meaningful(or[0] + x)));
-        let (first, last) = match (pairs.iter().position(matched), pairs.iter().rposition(matched)) {
+        let (mut first, mut last) = match (pairs.iter().position(matched), pairs.iter().rposition(matched)) {
             (Some(f), Some(l)) if real => (f, l),
             _ => (0, pairs.len().saturating_sub(1)),
         };
+        // ...but a line edited on the way stays in (the function's head
+        // turned `static inline`, a renamed parameter)
+        let text_old = |x: usize| &a.old[of].src[a.old[of].line_range(or[0] + x)];
+        let text_new = |y: usize| &a.new[nf].src[a.new[nf].line_range(nr[0] + y)];
+        let edited = |p: &[Option<usize>; 2]| match *p {
+            [Some(x), Some(y)] => crate::linemove::similar(&crate::linemove::tokens(text_old(x)), &crate::linemove::tokens(text_new(y))),
+            _ => false,
+        };
+        if real {
+            while first > 0 && edited(&pairs[first - 1]) {
+                first -= 1;
+            }
+            while last + 1 < pairs.len() && edited(&pairs[last + 1]) {
+                last += 1;
+            }
+        }
+        // A function that changed its name as well as its place must still
+        // be mostly the same lines: else it's one function deleted and
+        // another, of the same shape, added (link_reset / link_close).
+        if o.name != n.name {
+            let lines: Vec<&[Option<usize>; 2]> = pairs.iter().filter(|p| p[0].is_some_and(|x| meaningful(or[0] + x))).collect();
+            let same = lines.iter().filter(|p| matched(p)).count();
+            if 2 * same < lines.len() {
+                continue;
+            }
+        }
         let rows: Vec<[Option<usize>; 2]> = pairs
             .get(first..=last)
             .unwrap_or(&[])
