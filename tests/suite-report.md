@@ -4,7 +4,7 @@ Written by `cargo test --release --test suite`. Do not edit by hand.
 
 Suite: `365e898`
 
-**66 of 72 cases pass.**
+**69 of 72 cases pass.**
 
 | case | rules | result |
 |---|---|---|
@@ -18,14 +18,14 @@ Suite: `365e898`
 | c/08-prototypes-to-header Prototypes move to a header | M6 | pass |
 | c/09-struct-to-new-header A struct moves to a new header | M1 | pass |
 | c/10-macros-to-header #defines move to a header | M6 | pass |
-| [c/11-switch-case-within-switch A case moves within its switch](#c11-switch-case-within-switch) | M2, M5 | **fail** (2) · known |
+| c/11-switch-case-within-switch A case moves within its switch | M2, M5 | pass |
 | c/12-single-long-line One long line moves | M2 | pass |
 | c/13-functions-sorted Functions sorted by name | M2 | pass |
 | c/14-moved-with-other-edits A move next to an unrelated edit | M1, C1 | pass |
 | c/15-part-of-function-to-other-file A loop moves into a new function in another file | M5, F1 | pass |
 | c/16-rename-and-move-out A file is renamed and a function leaves it | M1, M10, R2 | pass |
 | c/17-moved-into-ifdef A function moves into an #ifdef | M1, M4 | pass |
-| [c/18-to-header-as-static-inline A function moves to a header as static inline](#c18-to-header-as-static-inline) | M1, M3, M4 | **fail** (2) · known |
+| c/18-to-header-as-static-inline A function moves to a header as static inline | M1, M3, M4 | pass |
 | c/19-no-move-reindented Code wrapped in an if block | M8 | pass |
 | c/20-no-move-copied A function is copied | M7 | pass |
 | [c/21-no-move-lookalike A function replaced by a lookalike elsewhere](#c21-no-move-lookalike) | M9 | **fail** (3) · known |
@@ -51,7 +51,7 @@ Suite: `365e898`
 | c/41-copied-then-original-edited A function is copied, then the original edited | M7, C1, C5 | pass |
 | c/42-twin-function-deleted One of two twin functions is deleted | M9, C5 | pass |
 | c/43-file-reindented A file goes from tabs to spaces | M8, C2 | pass |
-| [c/44-moved-and-renamed A function moves and is renamed](#c44-moved-and-renamed) | R3, M1 | **fail** (2) · known |
+| c/44-moved-and-renamed A function moves and is renamed | R3, M1 | pass |
 | c/45-file-renamed A file is renamed, nothing else | R2 | pass |
 | c/46-file-renamed-and-edited A file is renamed and one function edited | R2, C1 | pass |
 | c/47-function-renamed A function is renamed in place | R1 | pass |
@@ -83,67 +83,15 @@ Suite: `365e898`
 
 ## Failures
 
-### c11-switch-case-within-switch
-
-**A case moves within its switch** · rules M2, M5 · [case](https://github.com/AndreiSaldorfean/tree-diff-test-suite/tree/main/cases/c/11-switch-case-within-switch)
-
-Problems:
-
-- M: not shown as moved (new side): svc.c:14
-- M: not shown as moved (old side): svc.c:21
-
-Expected:
-
-```
-move svc.c:19-21 -> svc.c:12-14
-or
-move svc.c:12-18 -> svc.c:15-21
-```
-
-tree-diff showed:
-
-```
-move svc.c:19-20 -> svc.c:12-13
-file modified svc.c
-change modified handle
-fragment moved-block handle -> handle
-```
-
-### c18-to-header-as-static-inline
-
-**A function moves to a header as static inline** · rules M1, M3, M4 · [case](https://github.com/AndreiSaldorfean/tree-diff-test-suite/tree/main/cases/c/18-to-header-as-static-inline)
-
-Problems:
-
-- M: not shown as moved (new side): crc.h:5-6
-- M: not shown as moved (old side): link.c:5-6
-
-Expected:
-
-```
-move link.c:5-17 -> crc.h:5-17
-```
-
-tree-diff showed:
-
-```
-move link.c:7-17 -> crc.h:7-17
-file added crc.h
-file modified link.c
-change moved crc16_update  (modified, comments)
-change toplevel crc.h  (added)
-change toplevel link.c  (modified)
-```
-
 ### c21-no-move-lookalike
 
 **A function replaced by a lookalike elsewhere** · rules M9 · [case](https://github.com/AndreiSaldorfean/tree-diff-test-suite/tree/main/cases/c/21-no-move-lookalike)
 
 Problems:
 
-- M: links to the wrong place: move link.c:15-19 -> util.c:15-19
-- M: shown as moved but didn't move (new side): util.c:15-19
-- M: shown as moved but didn't move (old side): link.c:15-19
+- M: links to the wrong place: move link.c:14-19 -> util.c:14-19
+- M: shown as moved but didn't move (new side): util.c:14-19
+- M: shown as moved but didn't move (old side): link.c:14-19
 
 Expected:
 
@@ -154,7 +102,7 @@ none
 tree-diff showed:
 
 ```
-move link.c:15-19 -> util.c:15-19
+move link.c:14-19 -> util.c:14-19
 file modified link.c
 file modified util.c
 change moved link_reset -> link_close  (renamed, modified)
@@ -186,31 +134,6 @@ file modified status.c
 change modified read_status
 change modified count_codes
 fragment moved-block read_status -> count_codes
-```
-
-### c44-moved-and-renamed
-
-**A function moves and is renamed** · rules R3, M1 · [case](https://github.com/AndreiSaldorfean/tree-diff-test-suite/tree/main/cases/c/44-moved-and-renamed)
-
-Problems:
-
-- M: not shown as moved (new side): util.c:8
-- M: not shown as moved (old side): link.c:14
-
-Expected:
-
-```
-move link.c:14-21 -> util.c:8-15
-change renamed frame_checksum -> checksum8
-```
-
-tree-diff showed:
-
-```
-move link.c:15-21 -> util.c:9-15
-file modified link.c
-file modified util.c
-change moved frame_checksum -> checksum8  (renamed)
 ```
 
 ### c65-two-helpers-extracted

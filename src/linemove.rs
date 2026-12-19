@@ -27,6 +27,8 @@ pub struct Lines {
     pub keys: Vec<u64>,
     /// letters and digits per line (how much a line means)
     pub weights: Vec<u32>,
+    /// the words and numbers of each line, hashed (to tell edited lines)
+    pub tokens: Vec<Vec<u64>>,
 }
 
 impl Lines {
@@ -40,18 +42,53 @@ impl Lines {
     }
 
     pub fn of_lines<'t>(lines: impl Iterator<Item = &'t str>) -> Self {
-        let (mut keys, mut weights) = (Vec::new(), Vec::new());
+        let (mut keys, mut weights, mut toks) = (Vec::new(), Vec::new(), Vec::new());
         for l in lines {
             keys.push(key(l));
             weights.push(l.chars().filter(|c| c.is_alphanumeric()).count() as u32);
+            toks.push(tokens(l));
         }
-        Self { keys, weights }
+        Self { keys, weights, tokens: toks }
     }
 
     pub fn of_file(f: &ParsedFile) -> Self {
         Self::of_lines((0..f.line_count()).map(|i| &f.src[f.line_range(i)]))
     }
 }
+
+/// The words and numbers of a line, hashed, in order.
+pub fn tokens(text: &str) -> Vec<u64> {
+    use std::hash::{Hash, Hasher};
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            w.hash(&mut h);
+            h.finish()
+        })
+        .collect()
+}
+
+/// Two lines are one line edited: most of their words are the same
+/// (`static` -> `static inline`, a renamed variable), and they mean
+/// something (no lone braces).
+pub fn similar(a: &[u64], b: &[u64]) -> bool {
+    if a.len() < 2 || b.len() < 2 {
+        return false;
+    }
+    let mut rest: Vec<u64> = b.to_vec();
+    let mut same = 0;
+    for t in a {
+        if let Some(i) = rest.iter().position(|x| x == t) {
+            rest.swap_remove(i);
+            same += 1;
+        }
+    }
+    2 * same * 3 >= 2 * (a.len() + b.len()) // dice >= 2/3
+}
+
+/// Lines a move may take past its ends when they're similar.
+const MAX_EDGE_EDITS: usize = 2;
 
 /// A line's text without any whitespace, hashed.
 pub fn key(text: &str) -> u64 {
@@ -299,8 +336,113 @@ pub fn find(
         };
         out.push(LineMove { old_file: of, new_file: nf, old: span(0), new: span(1), rows, similarity: (similarity * 1000.0).round() / 1000.0 });
     }
+    // ---- grow the moves at their ends -------------------------------------
+    // Lines the moves kept hold (the pieces of dropped groups are free again).
+    let mut held_old: Vec<Vec<bool>> = taken_old.to_vec();
+    let mut held_new: Vec<Vec<bool>> = taken_new.to_vec();
+    for m in &out {
+        for r in &m.rows {
+            if let Some(o) = r[0] {
+                held_old[m.old_file][o] = true;
+            }
+            if let Some(n) = r[1] {
+                held_new[m.new_file][n] = true;
+            }
+        }
+    }
+    for m in &mut out {
+        grow(m, old, new, &removed, &added, &mut held_old, &mut held_new);
+    }
     out.sort_by_key(|m| (m.old_file, m.old[0]));
     out
+}
+
+/// Takes the lines next to a move into it when the diff could as well have
+/// put them in it:
+///
+/// * an equal line past one end that matches the line past the other end
+///   of the changed lines it's in: the diff marked one of two identical
+///   lines changed (a `break;` before a moved `case`, not the one after),
+///   which is the same diff with the change slid over by a line;
+/// * a line edited on the way (`static` -> `static inline`), changed on both
+///   sides and mostly the same words.
+fn grow(m: &mut LineMove, old: &[Lines], new: &[Lines], removed: &[Vec<bool>], added: &[Vec<bool>], held_old: &mut [Vec<bool>], held_new: &mut [Vec<bool>]) {
+    let (of, nf) = (m.old_file, m.new_file);
+    let (ok, nk) = (&old[of].keys, &new[nf].keys);
+    let blank = key("");
+    // Whether line `l` (unheld) can join a move spanning `start..end`, going
+    // forward or back: Some(None) if it's changed itself; Some(Some(p)) if
+    // the changed run on the move's other side starts (ends) with a line `p`
+    // like it, so the change slides over by one: `p` becomes the equal line.
+    let can = |keys: &[u64], changed: &[bool], held: &[bool], l: usize, start: usize, end: usize, fwd: bool| -> Option<Option<usize>> {
+        if held[l] {
+            return None;
+        }
+        if changed[l] {
+            return Some(None);
+        }
+        let free = |x: usize| changed[x] && !held[x];
+        let p = if fwd {
+            let mut a = start;
+            while a > 0 && free(a - 1) {
+                a -= 1;
+            }
+            (a < start).then_some(a)?
+        } else {
+            let mut b = end;
+            while b < keys.len() && free(b) {
+                b += 1;
+            }
+            (b > end).then_some(b - 1)?
+        };
+        (keys[p] == keys[l]).then_some(Some(p))
+    };
+    for fwd in [true, false] {
+        let mut edits = 0;
+        loop {
+            let (o, n) = if fwd {
+                (m.old[1], m.new[1])
+            } else {
+                match (m.old[0].checked_sub(1), m.new[0].checked_sub(1)) {
+                    (Some(o), Some(n)) => (o, n),
+                    _ => break,
+                }
+            };
+            // a blank line at a move's edge is noise either way
+            if o >= ok.len() || n >= nk.len() || ok[o] == blank || nk[n] == blank {
+                break;
+            }
+            let joined = if ok[o] == nk[n] {
+                match (can(ok, &removed[of], &held_old[of], o, m.old[0], m.old[1], fwd), can(nk, &added[nf], &held_new[nf], n, m.new[0], m.new[1], fwd)) {
+                    (Some(po), Some(pn)) => {
+                        // the lines it slid past are equal lines now
+                        po.into_iter().for_each(|p| held_old[of][p] = true);
+                        pn.into_iter().for_each(|p| held_new[nf][p] = true);
+                        true
+                    }
+                    _ => false,
+                }
+            } else {
+                let ok_edit = edits < MAX_EDGE_EDITS && removed[of][o] && added[nf][n] && !held_old[of][o] && !held_new[nf][n] && similar(&old[of].tokens[o], &new[nf].tokens[n]);
+                edits += ok_edit as usize;
+                ok_edit
+            };
+            if !joined {
+                break;
+            }
+            held_old[of][o] = true;
+            held_new[nf][n] = true;
+            if fwd {
+                m.rows.push([Some(o), Some(n)]);
+                m.old[1] += 1;
+                m.new[1] += 1;
+            } else {
+                m.rows.insert(0, [Some(o), Some(n)]);
+                m.old[0] -= 1;
+                m.new[0] -= 1;
+            }
+        }
+    }
 }
 
 /// The run without the loose (unchanged) lines at its ends; none if
